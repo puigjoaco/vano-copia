@@ -1,0 +1,394 @@
+import { Store, Computer, Op, Login } from "store.slint";
+import { Style, Label, Panel, Button, Action, Glyph, Toggle } from "controls.slint";
+
+export component Device inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> first;
+    in property <bool> dense;
+    in property <Computer> item;
+    in property <bool> requested;
+    private property <bool> pinned: Store.preferred == item.pin;
+    private property <bool> active: Store.outgoing == item.pin;
+    private property <bool> waking: active && Store.progress == "Encendiendo…";
+    private property <int> elapsed;
+    changed waking => { root.elapsed = 0; }
+    Timer {
+        running: root.waking && root.elapsed < 90; interval: 1s;
+        triggered => { root.elapsed += 1; }
+    }
+    private property <bool> blocked: Store.occupied || (Store.outgoing != "" && !active);
+    private property <string> status: active ? Store.progress : item.status;
+    private property <bool> ready: status == "Disponible" || status == "Conectado";
+    private property <bool> connected: active && status == "Conectado";
+    private property <bool> home: status == "Solo en casa";
+    private property <bool> muted: blocked || home;
+    callback locked();
+    private property <length> lift: dense && !compact ? 33px : 0px;
+    callback address();
+    callback options();
+    callback reveal();
+    callback step(int);
+    forward-focus: connect-button;
+    changed requested => { if requested { connect-button.focus(); } }
+    function connect() {
+        if root.blocked { root.locked(); return; }
+        if root.active { Store.act(root.connected ? Op.resume : Op.cancel, Store.outgoing-id, ""); }
+        else if root.item.address == "" { root.address(); }
+        else if root.status == "No responde" && root.item.wake { Store.act(Op.wake, root.item.pin, ""); }
+        else if !root.home { Store.act(Op.connect, root.item.pin, ""); }
+    }
+    opacity: blocked ? 0.55 : 1;
+    height: compact ? 157px : 300px - lift;
+    card := Panel {
+        y: !root.muted && connect-button.hovered ? -2px : 0px;
+        animate y { duration: 180ms; easing: ease-out; }
+        border-radius: root.compact ? 21px : 23px;
+        border-color: !root.muted && (connect-button.hovered || root.pinned) ? Style.accent :
+            !root.first ? Style.edge : Style.light ? #1788798c : #71e6ce91;
+        animate border-color { duration: 180ms; }
+        if root.first && Style.glass: Rectangle {
+            border-radius: card.border-radius;
+            background: @linear-gradient(153deg, #3bbaaa22, #3bbaaa00 68%);
+        }
+        art := Rectangle {
+            x: root.compact ? 12px : (parent.width - self.width) / 2;
+            y: root.compact ? (parent.height - self.height) / 2 : 18px;
+            width: root.compact ? min(190px, round((parent.width - 29px) * 0.41 / 1px) * 1px)
+                : min(252px - root.lift * 1.4, parent.width - 28px);
+            height: round(self.width / 1px * 166 / 260) * 1px;
+            if Style.glass: Image {
+                width: 100%; height: 100%; image-fit: fill;
+                source: @image-url("halo.svg");
+                colorize: root.first ? #25dcbd30 : #599bfc40;
+            }
+            Image {
+                width: 100%; height: 100%;
+                image-fit: fill;
+                source: Store.art(root.item.kind);
+            }
+        }
+        title := Label {
+            x: connect-button.x;
+            y: root.compact ? 20px : 192px - root.lift;
+            width: root.compact ? connect-button.width + (root.connected ? 49px : 0px) - 29px : badge.x - self.x - 8px; overflow: elide;
+            height: 31px;
+            text: root.item.name;
+            font-size: root.compact ? 21px : 22px;
+            font-weight: 745;
+            letter-spacing: -0.6px;
+        }
+        badge := Rectangle {
+            property <color> ink: root.ready ? Style.accent : root.status == "En uso" ? Style.warn :
+                root.status == "No responde" || root.status == "VPN" ? Style.danger : Style.muted;
+            width: status-label.preferred-width + 32px;
+            height: root.compact ? 25px : 27px;
+            x: root.compact ? connect-button.x : parent.width - self.width - 19px;
+            y: root.compact ? 58px : 195px - root.lift;
+            background: ink.with-alpha(0.10);
+            border-radius: 9px;
+            Rectangle {
+                x: root.compact ? 8px : 9px;
+                width: 7px; height: 7px; border-radius: 4px;
+                background: parent.ink;
+            }
+            status-label := Label {
+                x: root.compact ? 21px : 22px;
+                text: root.waking ? "Encendiendo · \{root.elapsed} s" : root.status == "VPN" ? "Sin conexión" : root.status;
+                color: parent.ink;
+                font-size: root.compact ? 12.5px : 13px;
+                font-weight: 640;
+            }
+        }
+        if root.waking: Rectangle {
+            x: connect-button.x; width: connect-button.width;
+            height: 3px; y: connect-button.y - 7px; background: Style.edge;
+            Rectangle { x: 0; width: parent.width * root.elapsed / 90; background: Style.accent; }
+        }
+        if root.pinned: Rectangle {
+            x: 12px; y: 10px; height: 23px; width: 112px;
+            border-radius: 8px;
+            background: Style.solid;
+            Label { text: "Al abrir Vano"; color: Style.accent; font-size: 12px; }
+        }
+        if root.home: Label {
+            x: connect-button.x; y: root.compact ? 134px : connect-button.y - 18px;
+            text: "Conéctate a la red de casa"; font-size: 12px; color: Style.muted;
+        }
+        area := TouchArea {
+            enabled: !Style.modal && (!root.active || root.connected);
+            mouse-cursor: root.muted ? default : pointer;
+            clicked => { root.connect(); }
+        }
+        connect-button := Button {
+            x: root.compact ? art.x + art.width + 16px : 19px;
+            y: root.compact ? 94px : 238px - root.lift;
+            width: parent.width - self.x - (root.compact ? 17px : 19px) - (root.connected ? 49px : 0px);
+            enabled: !root.home;
+            height: root.compact ? 41px : 43px;
+            changed has-focus => { if self.has-focus { root.reveal(); } }
+            caption: root.active ? (root.connected ? "Volver a la sesión" : "Cancelar")
+                : root.item.address == "" ? "Cambiar dirección" : root.status == "No responde" && root.item.wake ? "Encender"
+                : "Conectar";
+            opacity: root.status == "Solo en casa" ? 0.55 : 1;
+            size: root.compact ? 14.5px : 15px;
+            name: self.caption + " a " + root.item.name;
+            primary: ((root.first && !root.active) || root.connected) && !root.muted;
+            activate => { root.connect(); }
+            step(delta) => { root.step(delta); }
+        }
+        if root.connected: Button {
+            x: connect-button.x + connect-button.width + 7px; y: connect-button.y;
+            width: 42px; height: connect-button.height; destructive: true;
+            name: "Desconectar"; icon: @image-url("power.svg");
+            activate => { Store.act(Op.cancel, Store.outgoing-id, ""); }
+        }
+        if (area.has-hover || connect-button.has-focus) && title.preferred-width > title.width: Panel {
+            x: 10px; width: parent.width - 20px; border-radius: 10px;
+            y: root.compact ? 3px : title.y - self.height - 2px;
+            height: full-name.preferred-height + 14px; background: Style.solid;
+            full-name := Label { width: parent.width - 20px; wrap: word-wrap; text: root.item.name; font-size: 14px; }
+        }
+        Button {
+            x: parent.width - (root.compact ? 41px : 47px);
+            y: 9px; width: 37px; height: 37px;
+            icon: @image-url("more.svg"); icon-size: 21px;
+            changed has-focus => { if self.has-focus { root.reveal(); } }
+            name: "Opciones de " + root.item.name;
+            ink: Style.muted; flat: true;
+            activate => { root.options(); }
+            step(delta) => { root.step(delta); }
+        }
+    }
+}
+
+export component PairTile inherits Action {
+    in property <bool> compact;
+    opacity: Store.blocked ? 0.5 : 1;
+    name: "Vincular equipo";
+    radius: compact ? 19px : 23px;
+    in property <bool> requested;
+    changed requested => { if requested { self.focus(); } }
+    height: compact ? 88px : 300px;
+    Rectangle {
+        border-radius: root.radius;
+        background: root.hovered ? Style.tint : !Style.glass ? Style.solid
+            : Style.light ? #174c6609 : #a1cddd10;
+        animate background { duration: 150ms; }
+    }
+    Path {
+        width: 100%; height: 100%;
+        stroke: root.hovered ? Style.accent : Style.light ? #006b6680 : #72e6d180;
+        stroke-width: 1px;
+        stroke-dash-array: [3px, 2px];
+        MoveTo { x: root.radius / 1px; y: 0; }
+        LineTo { x: (root.width - root.radius) / 1px; y: 0; }
+        QuadraticTo { x: root.width / 1px; y: root.radius / 1px; control-x: root.width / 1px; control-y: 0; }
+        LineTo { x: root.width / 1px; y: (root.height - root.radius) / 1px; }
+        QuadraticTo { x: (root.width - root.radius) / 1px; y: root.height / 1px;
+            control-x: root.width / 1px; control-y: root.height / 1px; }
+        LineTo { x: root.radius / 1px; y: root.height / 1px; }
+        QuadraticTo { x: 0; y: (root.height - root.radius) / 1px; control-x: 0; control-y: root.height / 1px; }
+        LineTo { x: 0; y: root.radius / 1px; }
+        QuadraticTo { x: root.radius / 1px; y: 0; control-x: 0; control-y: 0; }
+    }
+    Rectangle {
+        width: root.compact ? 41px : 64px;
+        height: self.width;
+        x: (parent.width - (root.compact ? 168px : self.width)) / 2;
+        y: root.compact ? 23px : 98px;
+        background: Style.tint;
+        border-radius: root.compact ? 13px : 21px;
+        border-width: 1px;
+        border-color: Style.strong;
+        if Style.glass: Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(145deg, #54f3d62c, #43d3c011);
+        }
+        Glyph {
+            source: @image-url("plus.svg");
+            colorize: Style.accent;
+            size: root.compact ? 25px : 34px;
+        }
+    }
+    Label {
+        x: (parent.width - self.width + (root.compact ? 54px : 0px)) / 2;
+        y: root.compact ? 29px : 173px; height: 30px;
+        text: root.name; color: Style.accent;
+        font-size: root.compact ? 16px : 18px;
+        font-weight: 660;
+        letter-spacing: -0.25px;
+    }
+}
+
+
+export component LoginPanel inherits Panel {
+    in property <bool> brief;
+    callback confirm(bool);
+    callback close();
+    callback reveal();
+    private property <bool> working: Store.login-progress != "";
+    private property <bool> failed: Store.login == Login.failed;
+    private property <bool> needs-package: Store.login == Login.package;
+    private property <bool> update: Store.login == Login.stale;
+    private property <string> manual-help: Store.login-manual ? " Para cambiarlo, instala Vano.deb." : "";
+    private property <bool> empty: Store.devices.length == 0;
+    private property <bool> can-change: (Store.login-installed && !Store.login-manual) ||
+        (Store.login == Login.off && Store.enabled && !root.empty && !Store.login-mismatch);
+    private property <bool> details;
+    changed failed => { details = false; }
+    height: detail.y + detail.height + (error.text != "" ? error.height + 7px : 0px) + 15px;
+    border-radius: 16px;
+    toggle := Toggle {
+        visible: !root.brief && (!root.failed || Store.login-installed);
+        x: 21px; y: 7px; width: parent.width - 42px; height: 40px;
+        name: "Entrar también después de reiniciar";
+        checked: Store.login-installed; enabled: self.visible && root.can-change && !Store.busy && !root.working;
+        guard: Store.login-installed ? "desinstalar" : "instalar";
+        opacity: root.can-change ? 1 : 0.6;
+        changed has-focus => { if self.has-focus { root.reveal(); } }
+        activate => {
+            if Store.login-installed { Store.act(Op.login, "", "desinstalar"); }
+            else { root.confirm(false); }
+        }
+    }
+    detail := Label {
+        x: 21px; y: toggle.visible ? 61px : 15px;
+        width: parent.width - 42px - (fix-button.visible ? 124px : 0px) - (root.brief ? 40px : 0px);
+        height: max(self.preferred-height, fix-button.visible || root.brief ? 37px : 18px);
+        font-size: root.brief ? 15px : 13.5px; wrap: word-wrap;
+        color: root.failed ? Style.danger : !root.working && (Store.login-mismatch || root.needs-package ||
+            root.update || Store.login-repair || (Store.login-continues && !Store.enabled)) ? Style.warn : Style.muted;
+        text: root.working ? Store.login-progress :
+            Store.login == Login.checking ? "Comprobando…" :
+            Store.login == Login.unavailable ? "Para usar esta opción, instala Vano con el archivo Vano.deb." :
+            Store.login == Login.foreign ? "Otra cuenta de este computador activó esta opción. Solo se puede cambiar desde ella." :
+            root.failed ? (Store.login-installed && !Store.login-manual ? "No se pudo comprobar si el acceso está activo. Puedes desactivarlo." :
+                "No se pudo comprobar el acceso después de reiniciar.") :
+            Store.login-mismatch ? "Vano usa otra carpeta. Los permisos de inicio pueden ser distintos. Abre Vano con su carpeta habitual." :
+            root.needs-package ? (Store.login-installed ? "Para volver a entrar después de reiniciar, instala la versión nueva de Vano en este equipo." :
+                "Para usar esta opción, instala la versión nueva de Vano en este equipo.") :
+            !Store.enabled && Store.login-continues ? Store.login-warning + (Store.login-manual ?
+                "." + root.manual-help : root.brief ? "" : ". Para impedirlo, apaga también esta opción.") :
+            Store.login == Login.active ? (root.empty ? "Activo, pero todavía no hay equipos que puedan entrar." :
+                Store.login-manual ? "Activo." + root.manual-help :
+                "Activo. Después de reiniciar, conéctate desde otro equipo y escribe tu contraseña.") :
+            root.update ? "Vano se actualizó. Pulsa Actualizar para volver a entrar después de reiniciar." :
+            Store.login == Login.on-boot ? "Ahora está detenido. Se activará al reiniciar." + root.manual-help :
+            Store.login == Login.temporary ? "Activo solo hasta que reinicies." + root.manual-help :
+            Store.login == Login.stopped && Store.login-manual ? "Detenido." + root.manual-help :
+            root.empty ? "Vincula primero un equipo que pueda entrar." :
+            Store.login == Login.stopped ? "Ahora no podrías entrar después de reiniciar. Pulsa Reparar." :
+            Store.enabled ? "Para escribir tu contraseña desde otro equipo cuando este se reinicie." : "Activa primero «Permitir que otros entren».";
+    }
+    fix-button := Button {
+        visible: !root.working && (root.failed || (!Store.login-manual && !Store.login-mismatch && (root.update || (Store.login-repair && !root.empty))));
+        x: parent.width - 130px - (root.brief ? 40px : 0px); y: detail.y + (detail.height - self.height) / 2;
+        height: 37px; width: 109px; size: 14px; primary: !root.failed;
+        caption: root.failed ? (root.details ? "Ocultar" : "Ver detalles") : root.update ? "Actualizar" : "Reparar";
+        guard: self.caption;
+        enabled: self.visible && !Store.busy;
+        changed has-focus => { if self.has-focus { root.reveal(); } }
+        activate => {
+            if root.failed { root.details = !root.details; }
+            else if root.update { Store.act(Op.login, "", "sincronizar"); }
+            else { root.confirm(true); }
+        }
+    }
+    if root.brief: Button {
+        x: parent.width - 49px; y: detail.y + (detail.height - self.height) / 2;
+        width: 37px; height: 37px; flat: true; icon: @image-url("close.svg"); name: "Cerrar aviso";
+        activate => { root.close(); }
+    }
+    error := Label {
+        x: 21px; y: detail.y + detail.height + 7px; width: parent.width - 42px;
+        text: root.failed ? (root.details ? Store.login-detail : "") :
+            Store.login-error == "No se cambió nada." && !Store.login-cancelled ? "" : Store.login-error;
+        font-size: 13px; color: root.failed || Store.login-cancelled ? Style.muted : Style.danger; wrap: word-wrap;
+    }
+}
+
+export component LocalStrip inherits Panel {
+    in property <bool> full;
+    in property <bool> compact;
+    callback manage();
+    callback edit();
+    callback toggle(bool);
+    height: compact ? 194px : full ? 120px : 153px;
+    Image {
+        x: root.compact ? 9px : 17px; y: root.compact ? 12px : full ? 15px : 32px;
+        width: root.compact ? 110px : 139px; height: root.compact ? 75px : 89px;
+        source: Store.art(Store.local-kind); image-fit: contain;
+    }
+    Action {
+        x: root.compact ? 125px : 174px; y: root.compact ? 18px : root.full ? 30px : 15px;
+        width: parent.width - self.x - (root.compact ? 16px : 283px); height: 56px;
+        name: "Este equipo, " + Store.local-name;
+        activate => { if root.full { root.edit(); } else { root.manage(); } }
+        Label { x: 0; y: 1px; text: "Este equipo"; font-size: 13.5px; color: Style.muted; }
+        if !root.full: Glyph { x: 80px; y: 6px; size: 13px; source: @image-url("right.svg"); }
+        local := Label {
+            x: 0; y: 22px; width: min(self.preferred-width, parent.width - 38px);
+            text: Store.local-name; overflow: elide;
+            font-size: 23px; font-weight: 750; letter-spacing: -0.8px;
+        }
+    }
+    Button {
+        x: (root.compact ? 125px : 174px) + local.width + 6px;
+        y: root.compact ? 35px : root.full ? 48px : 33px; width: 36px; height: 36px;
+        icon: @image-url("edit.svg"); name: "Cambiar nombre"; ink: Style.muted; flat: true;
+        activate => { root.edit(); }
+    }
+    Toggle {
+        x: parent.width - self.width - 22px; y: root.compact ? 94px : root.full ? 26px : 17px;
+        height: 40px; width: root.compact ? parent.width - 44px : 239px;
+        name: "Permitir que otros entren"; checked: Store.enabled;
+        enabled: !Store.busy && Store.known;
+        activate => { root.toggle(!Store.enabled); }
+    }
+    HorizontalLayout {
+        x: parent.width - self.width - 22px; y: root.compact ? 138px : root.full ? 67px : 54px;
+        height: 29px; width: root.compact ? parent.width - 44px : 272px;
+        spacing: 5px;
+        Label {
+            horizontal-alignment: right; font-size: 13px; overflow: elide;
+            private property <bool> remaining: Store.login-continues && !Store.enabled && !Store.listening;
+            text: Store.busy || !Store.loaded ? "Comprobando…" : remaining ? Store.login-warning : Store.access;
+            color: remaining || Store.retry-service ? Style.warn : Style.muted;
+        }
+        if Store.retry-service || (Store.known && Store.listening && !Store.enabled): Button {
+            width: 83px; height: 29px; size: 13px;
+            enabled: !Store.busy; ink: Style.accent; flat: true;
+            caption: Store.retry-service ? "Reintentar" : "Detener";
+            activate => { root.toggle(Store.retry-service); }
+        }
+    }
+    if !full: Rectangle {
+        x: 174px; y: 88px; width: parent.width - 197px; height: 60px;
+        Rectangle { y: 0; height: 1px; background: Style.line; }
+        Label { x: 0; text: "Pueden entrar"; color: Style.muted; font-size: 14px; }
+        if Store.devices.length == 0: Label { x: 109px; text: "Nadie todavía"; font-size: 14px; color: Style.muted; }
+        if self.width < 492px && Store.devices.length > 0: Label {
+            x: 109px; text: "\{Store.devices.length}"; font-size: 14px;
+        }
+        for item[i] in Store.devices: Rectangle {
+            visible: i < 3 && parent.width >= 492px; x: 109px + i * (self.width + 8px); height: 34px;
+            width: min(114px, (parent.width - 269px) / 3);
+            Action {
+                name: item.name; activate => { root.manage(); }
+                Rectangle {
+                    border-radius: 10px; border-width: 1px; border-color: Style.edge;
+                    background: parent.hovered ? Style.strong : Style.button;
+                    Glyph { x: 8px; size: 16px; source: item.mobile ? @image-url("mobile.svg") :
+                        item.kind == "tower" ? @image-url("pc.svg") : @image-url("laptop.svg"); }
+                    Label { x: 30px; text: i == 2 && Store.devices.length > 3 ? "+\{Store.devices.length - 2}" : item.name;
+                        width: parent.width - 34px; overflow: elide; font-size: 14px; }
+                }
+            }
+        }
+        Button {
+            x: parent.width - self.width; height: 42px; width: 120px;
+            icon: @image-url("right.svg"); caption: "Administrar"; flat: true; ink: Style.accent;
+            activate => { root.manage(); }
+        }
+    }
+}

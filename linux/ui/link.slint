@@ -1,0 +1,345 @@
+import { Style, Label, Panel, Button, Glyph } from "controls.slint";
+import { Store, Pair, Step, Choice } from "store.slint";
+
+component Remaining inherits Rectangle {
+    width: 59px; height: 21px;
+    Glyph { x: 0; size: 16px; source: @image-url("clock.svg"); }
+    Label { x: 23px; color: Style.muted; font-size: 14px;
+        text: "\{floor(Pair.left / 60)}:" + (mod(Pair.left, 60) < 10 ? "0" : "") + "\{mod(Pair.left, 60)}";
+    }
+}
+
+component Note inherits Label {
+    color: Style.muted; font-weight: 460; wrap: word-wrap;
+    horizontal-alignment: center;
+}
+
+component Heading inherits Label {
+    font-size: self.width < 405px ? 22px : 26px; font-weight: 740; letter-spacing: -0.7px;
+    wrap: word-wrap; horizontal-alignment: center;
+}
+
+component Emblem inherits Rectangle {
+    in property <image> icon;
+    in property <color> ink: Style.accent;
+    border-radius: self.width * 0.3; background: ink.with-alpha(0.09);
+    border-width: 1px; border-color: ink.with-alpha(0.25);
+    Glyph { size: 31px; source: root.icon; colorize: root.ink; }
+}
+
+component Duet inherits Rectangle {
+    height: 119px;
+    for remote in [false, true]: Rectangle {
+        width: min(170px, parent.width / 2 - 26px);
+        x: parent.width / 2 + (remote ? 22px : -self.width - 22px);
+        Image { y: 0; width: min(150px, parent.width); height: 94px; source: Store.art(remote ? Pair.kind : Store.local-kind); }
+        Label {
+            y: 97px; width: parent.width; horizontal-alignment: center; overflow: elide;
+            text: remote ? (Pair.other != "" ? Pair.other : Pair.mobile ? "S26 Ultra" : "Otro equipo") : Store.local-name;
+            color: Style.muted; font-size: 14px;
+        }
+    }
+    for alpha[i] in [0.26,0.6,1,0.6,0.26]: Rectangle {
+        y: 45px; x: parent.width / 2 - 22px + i * 10px; width: 5px; height: 5px;
+        border-radius: 3px; background: Style.accent.with-alpha(alpha);
+    }
+}
+
+component Network inherits Rectangle {
+    callback manual();
+    in property <bool> narrow;
+    private property <bool> empty: Pair.devices.length == 0;
+    private property <bool> help: Pair.left <= 110 || (Pair.ready && !Pair.automatic);
+    private property <length> row-height: 94px;
+    height: footer.y + footer.height + 12px;
+    Rectangle {
+        y: 0; x: 0; width: root.narrow ? 76px : 94px; height: self.width;
+        for ratio in [1,0.73,0.46]: Rectangle {
+            width: parent.width * ratio; height: self.width; border-radius: self.width / 2;
+            border-width: 1px; border-color: Style.accent.with-alpha(0.33); background: Style.accent.with-alpha(0.04);
+        }
+        Glyph { source: @image-url("wifi.svg"); size: 24px; colorize: Style.accent; }
+        Rectangle { x: parent.width * 0.77; y: parent.width * 0.2; height: 7px; width: 7px; border-radius: 4px; background: Style.accent; }
+    }
+    Label {
+        y: root.narrow ? 0px : 12px; x: root.narrow ? 89px : 108px; text: "En tu red";
+        font-size: root.narrow ? 26px : 33px; font-weight: 750; letter-spacing: -1px;
+    }
+    StyledText {
+        x: root.narrow ? 89px : 108px; y: root.narrow ? 36px : 58px;
+        width: parent.width - self.x - (root.narrow ? 0px : 70px);
+        default-color: Style.muted; default-font-size: 16px;
+        text: @markdown("Abre **Vincular equipo** en el otro computador.");
+    }
+    Remaining { x: parent.width - self.width; y: root.narrow ? 84px : 36px; }
+    alert := Note {
+        y: root.narrow ? 116px : 107px; width: parent.width;
+        text: Pair.error + (Pair.error != "" && Pair.saturated ? "\n" : "") +
+            (Pair.saturated ? "Faltan equipos en la lista. Puedes escribir su dirección." : "");
+        height: self.text == "" ? 0px : self.preferred-height + 10px;
+        horizontal-alignment: left; color: Style.warn;
+    }
+    list := Panel {
+        y: alert.y + alert.height + 9px; border-radius: 18px;
+        height: 208px - (Pair.saturated ? min(64px, alert.height) : 0px);
+        if root.empty: Rectangle {
+            Glyph { y: 22px; size: 28px; source: root.help ? @image-url("wifi.svg") : @image-url("refresh.svg"); colorize: Style.accent; }
+            Label {
+                y: 64px; width: parent.width - 28px; wrap: word-wrap; horizontal-alignment: center; font-size: 17px;
+                text: !root.help ? "Buscando equipos…" : !Pair.automatic && Pair.ready ? "Sin detección automática" :
+                    "No vemos otros equipos con Vano en tu red";
+            }
+            if root.help: Note { y: 107px; width: parent.width - 32px; text: "Comprueba que ambos estén en la misma red y que la VPN no los separe."; }
+            if root.help: Button { y: 156px; width: 195px; height: 39px; icon: @image-url("refresh.svg");
+                flat: true; ink: Style.accent; caption: "Volver a buscar"; activate => { Pair.send(Choice.retry, ""); } }
+        }
+        candidates := Flickable {
+            visible: !root.empty;
+            content-width: self.width; content-height: Pair.devices.length * root.row-height;
+            interactive: self.content-height > self.height;
+            for item[i] in Pair.devices: Rectangle {
+                y: i * root.row-height; height: root.row-height;
+                if i != 0: Rectangle { y: 0; height: 1px; background: Style.line; }
+                Image { x: root.narrow ? 13px : 21px; width: root.narrow ? 64px : 85px; height: 58px; y: name.y - 6px; source: Store.art(item.kind); }
+                name := Label {
+                    x: root.narrow ? 91px : 125px; y: item.missing == "" ? 24px : 12px; width: parent.width - self.x - 128px;
+                    overflow: elide; text: item.name; font-size: 18px; font-weight: 700; color: item.known ? Style.muted : Style.fg;
+                }
+                Label { x: name.x; y: name.y + 25px; width: name.width; text: item.address; color: Style.muted; font-size: 13px; overflow: elide; }
+                if item.missing != "": Label {
+                    x: root.narrow ? 15px : name.x; y: 65px; width: parent.width - self.x - 10px;
+                    text: item.missing; color: Style.muted; font-size: 14px;
+                }
+                if item.known: Label { x: parent.width - 119px; text: "✓ Ya vinculado"; color: Style.muted; font-size: 14px; }
+                if !item.known: Button {
+                    width: 102px; height: 43px; x: parent.width - self.width - 15px; y: name.y;
+                    caption: item.missing == "" ? "Vincular" : "Completar"; name: self.caption + " " + item.name + ", " + item.address; primary: true;
+                    guard: item.key;
+                    changed has-focus => {
+                        if self.has-focus {
+                            if i * root.row-height + candidates.content-y < 0px { candidates.content-y = -i * root.row-height; }
+                            else if (i + 1) * root.row-height + candidates.content-y > candidates.height {
+                                candidates.content-y = candidates.height - (i + 1) * root.row-height;
+                            }
+                        }
+                    }
+                    activate => { Pair.send(Choice.choose, item.key); }
+                }
+            }
+        }
+    }
+    Button {
+        y: list.y + list.height + 22px; x: root.narrow ? 0px : -6px; height: 43px; width: root.narrow ? parent.width : 165px;
+        flat: true; icon: @image-url("edit.svg"); ink: Style.accent; caption: "Escribir dirección";
+        enabled: Pair.ready; opacity: Pair.ready ? 1 : 0.5; activate => { root.manual(); }
+    }
+    phone := Button {
+        y: list.y + list.height + (root.narrow ? 72px : 22px); height: 43px; width: root.narrow ? parent.width : 229px;
+        x: parent.width - self.width; icon: @image-url("mobile.svg"); caption: "Dejar entrar al teléfono";
+        activate => { Pair.send(Choice.phone, ""); }
+    }
+    Rectangle { y: phone.y + phone.height + 22px; height: 1px; background: Style.line; }
+    Glyph { x: 0px; y: phone.y + phone.height + 44px; source: @image-url("info.svg"); }
+    footer := Note {
+        x: 29px; y: phone.y + phone.height + 43px; width: parent.width - 29px; font-size: 14px;
+        horizontal-alignment: left; text: Store.local-name + " solo será visible en tu red mientras vinculas.";
+    }
+}
+
+component Address inherits Rectangle {
+    in property <string> heading;
+    in property <string> value;
+    height: max(78px, data.height + 51px); border-radius: 13px; border-width: 1px;
+    border-color: Style.edge; background: Style.button;
+    Note { x: 18px; y: 13px; width: parent.width - 36px; text: root.heading; horizontal-alignment: left; font-size: 14px; overflow: elide; wrap: no-wrap; }
+    data := Label { x: 18px; y: 36px; width: parent.width - 36px; text: root.value; font-size: 20px; font-weight: 710; wrap: word-wrap; }
+}
+
+component Manual inherits Panel {
+    callback back();
+    in property <length> pad;
+    private property <bool> alias: Pair.step == Step.alias;
+    public function begin() { input.text = root.alias ? Pair.other : ""; input.focus(); input.select-all(); }
+    public function resume() { input.focus(); }
+    function apply() {
+        if alias || Pair.ready { Pair.send(alias ? Choice.alias : Choice.manual, input.text); }
+    }
+    height: layout.preferred-height + 2 * pad;
+    layout := VerticalLayout {
+        x: root.pad; width: parent.width - 2 * root.pad; y: root.pad; spacing: 18px; height: self.preferred-height;
+        HorizontalLayout {
+            height: 64px; alignment: start;
+            Emblem { width: 64px; icon: root.alias ? @image-url("edit.svg") : @image-url("wifi.svg"); }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Heading { text: root.alias ? "Elige otro nombre" : "Escribir dirección"; horizontal-alignment: left; }
+            Note { text: root.alias ? "Ya tienes un equipo con ese nombre. ¿Cómo quieres llamar a este?" :
+                "Abre Escribir dirección en el otro computador para ver su dirección."; horizontal-alignment: left; }
+        }
+        VerticalLayout {
+            spacing: 9px;
+            caption := Label { text: root.alias ? "Guardar como" : "Dirección del otro equipo"; }
+            Rectangle {
+                height: 48px; background: Style.button; border-width: 1px; border-radius: 12px;
+                border-color: Pair.repeated ? Style.warn : Pair.error != "" ? Style.danger : input.has-focus ? Style.accent : Style.edge;
+                if !root.alias && input.text == "": Label { x: 15px; color: Style.muted; text: "192.168.4.27"; }
+                input := TextInput {
+                    width: parent.width - 30px; height: 100%; font-size: 16px; color: Style.fg; single-line: true;
+                    accessible-label: caption.text; vertical-alignment: center;
+                    accepted => { root.apply(); }
+                }
+            }
+            if Pair.error != "": Note { text: Pair.error; horizontal-alignment: left; color: Pair.repeated ? Style.warn : Style.danger; font-size: 14px; }
+        }
+        if !root.alias: Address { heading: "Dirección de " + Store.local-name; value: Pair.address; }
+        HorizontalLayout {
+            height: 43px; spacing: 12px; alignment: end;
+            Button { width: 97px; caption: "Cancelar"; activate => { root.back(); } }
+            Button { width: 106px; caption: "Continuar"; enabled: root.alias || Pair.ready; primary: true; activate => { root.apply(); } }
+        }
+    }
+}
+
+export component LinkPage inherits Rectangle {
+    callback back();
+    private property <image> default-icon;
+    in property <bool> narrow;
+    in-out property <bool> manual;
+    private property <length> pad: narrow ? 19px : 31px;
+    private property <bool> search: Pair.step == Step.searching && !Pair.mobile;
+    private property <bool> code: Pair.step == Step.code;
+    private property <bool> data: Pair.step == Step.phone;
+    private property <bool> done: Pair.step == Step.done;
+    private property <bool> failed: Pair.step == Step.failed;
+    private property <bool> saving: Pair.step == Step.saving;
+    private property <bool> off: done && Pair.off;
+    private property <bool> waiting: Pair.step == Step.waiting;
+    private property <bool> result: done || failed;
+    private property <string> peer: Pair.other == "" ? (Pair.mobile ? "el teléfono" : "el otro equipo") : Pair.other;
+    private property <string> permission: Pair.mobile ? "El teléfono podrá entrar a " + Store.local-name + "." :
+        Pair.host == Pair.other ? peer + " y " + Store.local-name + " podrán entrar uno al otro." :
+        "Podrás entrar a " + peer + ". " + Pair.host + " podrá entrar aquí.";
+    private property <string> success: Pair.mobile ? !Store.listening ? "Se guardó el vínculo con " + peer + "." :
+        peer + " ya puede entrar a " + Store.local-name + "." :
+        "Quedaron vinculados. Para entrar a " + peer + ", su acceso debe estar encendido.";
+    private property <string> progress: waiting ? "Ya confirmaste el código aquí. Falta confirmarlo en " + (Pair.mobile ? "el teléfono." : peer + ".") :
+        "Cuando el otro equipo responda, verás un código en ambas pantallas.";
+    in property <length> available;
+    width: min(available, search && !manual ? 650px : 542px);
+    height: form.visible ? form.height : search ? network.height : sheet.height;
+    public function edit-alias() { form.begin(); }
+    public function resume() { form.resume(); }
+    Timer { interval: 1s; running: root.visible && !root.saving && !root.result && Pair.left > 0; triggered => { Pair.left -= 1; } }
+    private property <Step> phase: Pair.step;
+    // El segundo clic del paso anterior no debe aprobar, cancelar ni activar el acceso.
+    pause := Timer { interval: 600ms; running: false; triggered => { self.running = false; } }
+    changed phase => {
+        pause.running = true;
+        pause.restart();
+        if !search && phase != Step.connecting { root.manual = false; }
+    }
+    network := Network {
+        visible: root.search && !root.manual; narrow: root.narrow;
+        manual => { root.manual = true; form.begin(); }
+    }
+    form := Manual {
+        visible: (root.search && root.manual) || Pair.step == Step.alias; pad: root.pad;
+        back => { root.back(); }
+    }
+    sheet := Panel {
+        visible: !root.search && !form.visible;
+        height: layout.preferred-height + 2 * root.pad;
+        layout := VerticalLayout {
+            x: root.pad; y: root.pad; width: parent.width - 2 * root.pad;
+            height: self.preferred-height; spacing: root.narrow ? 17px : 20px;
+            if !root.result: Duet {}
+            if root.result: HorizontalLayout {
+                height: 80px; alignment: center;
+                Emblem { width: 80px; icon: root.done ? @image-url("check.svg") : Pair.blocked ? @image-url("lock.svg") : @image-url("warning.svg");
+                    ink: root.done ? Style.accent : Pair.blocked ? Style.warn : Style.danger; }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                if root.code: Note {
+                    font-size: 14px; font-weight: 650; color: Style.accent;
+                    text: Pair.mobile ? "Dejar entrar al teléfono" : (Pair.incoming ? root.peer + " quiere vincularse" : "Vincular con " + root.peer) + " · " + Pair.ip;
+                }
+                Heading {
+                    text: Pair.closing ? "Cancelando…" : root.failed ? Pair.title : root.done ? (Pair.mobile ? "Teléfono vinculado" : "Equipos vinculados") :
+                        root.saving ? "Guardando el vínculo…" : root.data ? "Dejar entrar al teléfono" :
+                        root.code ? (Pair.mobile ? "Comprueba el código en tu teléfono" : "¿Ves este código en " + root.peer + "?") :
+                        Pair.mobile && !root.waiting ? "Preparando el acceso…" :
+                        "Esperando " + (Pair.mobile ? "al teléfono" : Pair.other == "" ? "al otro equipo" : "a " + root.peer) + "…";
+                }
+            }
+            if root.code: Label {
+                text: Pair.code; color: Style.accent; font-size: root.narrow ? 44px : 56px;
+                letter-spacing: 2px; font-weight: 720; horizontal-alignment: center;
+            }
+            if !root.saving && !root.data && !Pair.closing: Note {
+                text: root.done ? root.success : root.failed ? Pair.error : root.code ? root.permission : root.progress;
+            }
+            if root.data: VerticalLayout {
+                spacing: 6px;
+                StyledText {
+                    text: @markdown("En Vano del teléfono, toca **Vincular equipo** y escribe estos datos.");
+                    default-color: Style.muted; default-font-size: 16px; horizontal-alignment: center;
+                }
+                if Pair.permitted != "": Note {
+                    color: Style.warn; text: Pair.permitted + " ya puede entrar. Sigue solo si es otro teléfono.";
+                }
+                Address { heading: "Nombre del equipo"; value: Store.local-name; }
+                Address { heading: "Dirección del equipo"; value: Pair.address; }
+            }
+            if root.data || (!root.result && !root.code && !root.saving): HorizontalLayout {
+                height: 21px; spacing: 12px; alignment: center;
+                if root.data: Note { text: "Esperando al teléfono…"; horizontal-alignment: left; }
+                Remaining {}
+            }
+            if root.done && !root.off: Duet {}
+            if root.off: Rectangle {
+                height: max(79px, access-note.preferred-height + 52px); border-radius: 16px; background: Style.warn.with-alpha(0.1); border-width: 1px; border-color: Style.warn.with-alpha(0.4);
+                Glyph { x: 16px; source: @image-url("power.svg"); colorize: Style.warn; size: 22px; }
+                Label { x: 51px; y: 14px; text: "El acceso está apagado"; font-size: 16px; font-weight: 720; }
+                access-note := Note { x: 51px; y: 38px; width: parent.width - 63px; horizontal-alignment: left; font-size: 14px;
+                    text: "Para que " + Pair.host + " entre aquí, permite el acceso."; }
+            }
+            if root.result && Store.level == 2: Note { text: Store.notice; color: Style.danger; }
+            if root.result && Store.access-error != "" && Store.details: Note { text: Store.access-error; }
+            if root.result && Store.access-error != "": Button {
+                height: 36px; flat: true; caption: Store.details ? "Ocultar detalles" : "Ver detalles";
+                activate => { Store.details = !Store.details; }
+            }
+            if !root.saving: HorizontalLayout {
+                height: root.code ? 47px : 43px; spacing: 12px;
+                Button {
+                    horizontal-stretch: 43; enabled: !Store.busy && !Pair.closing && !pause.running;
+                    guard: self.caption;
+                    caption: root.code ? "No coincide" : root.done ? "Listo" : Pair.blocked ? "Volver" :
+                        Pair.manage ? "Ir a Este equipo" : Pair.partial ? "Revisar permisos" : root.failed ? "Cerrar" : "Cancelar";
+                    primary: Pair.manage || (root.done && !root.off);
+                    ink: root.code ? Style.danger : self.primary ? Style.on-accent : Style.fg;
+                    activate => { if root.code { Pair.send(Choice.reject, ""); } else { root.back(); } }
+                }
+                if root.code || (root.failed && !Pair.manage) || root.off: Button {
+                    horizontal-stretch: 55;
+                    enabled: !Store.busy && !Pair.closing && !pause.running;
+                    guard: self.caption + (Pair.blocked ? Store.session : "");
+                    caption: Store.busy ? "Comprobando…" : root.code ? "El código coincide" :
+                        Pair.blocked ? "Cortar" : root.failed ? "Volver a intentar" : Store.needs-repair ? "Reparar" :
+                        Store.access-error != "" ? "Reintentar" : "Permitir el acceso";
+                    icon: root.code ? @image-url("check.svg") : Pair.blocked ? @image-url("power.svg") : root.default-icon;
+                    primary: !Pair.blocked; destructive: Pair.blocked;
+                    activate => {
+                        if root.code { Pair.send(Choice.approve, Pair.code); }
+                        else if Pair.blocked { Pair.send(Choice.cut, Store.session); }
+                        else if Store.needs-repair { Store.repair(""); }
+                        else { Pair.send(root.failed ? Choice.retry : Choice.enable, ""); }
+                    }
+                }
+            }
+            if root.code: HorizontalLayout { height: 21px; alignment: center; Remaining {} }
+        }
+    }
+}

@@ -1,0 +1,161 @@
+import { AboutSlint, Palette } from "std-widgets.slint";
+import { Style, Label, Panel, Button, Action, Glyph, Toggle } from "controls.slint";
+import { Store, Op } from "store.slint";
+import { Notice } from "dialogs.slint";
+
+component Setting inherits Rectangle {
+    in property <image> icon;
+    in property <string> caption;
+    in property <bool> divider: true;
+    height: 58px;
+    if root.divider: Rectangle { y: 0; height: 1px; background: Style.line; }
+    Rectangle {
+        x: 18px; width: 38px; height: 38px; border-radius: 11px;
+        background: Style.tint; border-width: 1px; border-color: Style.strong;
+        Glyph { size: 19px; source: root.icon; colorize: Style.accent; }
+    }
+    Label { x: 71px; text: root.caption; font-size: parent.width < 500px ? 14px : 16px; }
+    @children
+}
+
+component Choice inherits Action {
+    in property <string> text;
+    height: 40px;
+    Rectangle {
+        border-radius: 12px; border-color: Style.edge; border-width: 1px;
+        background: root.hovered ? Style.strong : Style.button;
+        Label { x: 12px; width: parent.width - 40px; overflow: elide; text: root.text; font-size: 14px; }
+        Glyph { x: parent.width - 27px; size: 16px; source: @image-url("down.svg"); }
+    }
+}
+
+export component Settings inherits Rectangle {
+    callback choose(bool, length);
+    callback disable();
+    private property <length> offset: notice.visible ? notice.height + 15px : 0px;
+    height: update.y + update.height + 188px;
+    Label { x: 0; y: 0; text: "Ajustes"; font-size: 32px; letter-spacing: -1px; font-weight: 750; }
+    notice := Notice { visible: Store.notice != ""; y: 53px; disable => { root.disable(); } }
+    Label { x: 3px; y: 53px + root.offset; text: "Al entrar a otro equipo"; font-size: 18px; }
+    Panel {
+        y: 87px + root.offset; height: 232px; border-radius: 19px;
+        Setting {
+            y: 0; icon: @image-url("bolt.svg"); caption: "Al abrir Vano"; divider: false;
+            Choice {
+                width: min(250px, parent.width - 205px); x: parent.width - self.width - 18px;
+                name: "Al abrir Vano, " + Store.preference; text: Store.preference;
+                activate => { root.choose(false, self.absolute-position.y + self.height); }
+            }
+        }
+        for row[i] in [
+            {icon: @image-url("mic.svg"), text: "Micrófono de este equipo", on: Store.mic, op: Op.mic, key: "B"},
+            {icon: @image-url("camera.svg"), text: "Cámara de este equipo", on: Store.camera, op: Op.camera, key: "W"},
+            {icon: @image-url("sound.svg"), text: "Sonido del otro equipo", on: Store.sound, op: Op.sound, key: ""}
+        ]: Setting {
+            y: 58px * (i + 1); icon: row.icon; caption: row.text;
+            if self.width > 575px && row.key != "": Rectangle {
+                x: parent.width - 211px; height: 26px; width: 132px;
+                border-radius: 7px; border-color: Style.line; border-width: 1px; background: Style.button;
+                Label { text: "Ctrl + Alt + Mayús + " + row.key; color: Style.muted; font-size: 12px; }
+            }
+            Toggle {
+                name: row.text; caption: ""; width: parent.width - 36px; height: 44px;
+                checked: row.on; activate => { Store.act(row.op, "", ""); }
+            }
+        }
+    }
+    Label { x: 3px; y: update.y + update.height + 15px; text: "Apariencia"; font-size: 18px; }
+    Panel {
+        y: update.y + update.height + 48px; height: 116px; border-radius: 19px;
+        Setting {
+            y: 0; icon: @image-url("sun.svg"); caption: "Tema"; divider: false;
+            for theme[i] in ["Sistema", "Claro", "Oscuro"]: Button {
+                width: 73px; x: parent.width - 248px + i * 78px; height: 38px;
+                caption: theme; primary: Style.theme == i; size: 14px; radius: 10px;
+                activate => { Store.act(Op.theme, "", "\{i}"); }
+            }
+        }
+        Setting {
+            y: 58px; icon: @image-url("glass.svg"); caption: "Efecto de vidrio";
+            Toggle {
+                name: "Efecto de vidrio"; caption: ""; width: parent.width - 36px; height: 44px;
+                checked: Style.glass; activate => { Store.act(Op.glass, "", ""); }
+            }
+        }
+    }
+    Label { x: 3px; y: 333px + root.offset; text: "Actualizaciones"; font-size: 18px; }
+    update := Panel {
+        y: 366px + root.offset;
+        property <bool> missing: Store.automatic && Store.source == "";
+        height: Store.distribution != "" ? 85px : 177px + (self.width < 570px ? 15px : 0px)
+            + (self.missing || Store.release != "" ? 65px : 0px); border-radius: 19px;
+        if Store.distribution == "": Setting {
+            y: 0; icon: @image-url("download.svg"); caption: "Actualizar Vano automáticamente"; divider: false;
+            Toggle {
+                name: "Actualizar Vano automáticamente"; caption: ""; width: parent.width - 36px; height: 44px;
+                enabled: !Store.busy; checked: Store.automatic;
+                activate => { Store.act(Op.automatic, "", Store.automatic ? "off" : "on"); }
+            }
+        }
+        if Store.distribution == "": Setting {
+            y: 58px; icon: @image-url("pc.svg"); caption: "Recibir versiones de";
+            Choice {
+                x: parent.width - self.width - 18px; width: min(240px, parent.width - 254px);
+                text: Store.origin; name: "Recibir versiones de " + Store.origin;
+                activate => { root.choose(true, self.absolute-position.y + self.height); }
+            }
+        }
+        if Store.distribution == "": Label {
+            x: 71px; y: 116px; width: parent.width - 86px;
+            font-size: 13px; color: Style.muted; wrap: word-wrap;
+            text: "El equipo elegido podrá instalar programas con tu cuenta.";
+        }
+        if Store.distribution != "": Setting {
+            divider: false; icon: @image-url("download.svg"); caption: "Envío de actualizaciones";
+            Label { x: 71px; y: 45px; width: parent.width - 85px; wrap: word-wrap;
+                text: Store.distribution; color: Style.muted; font-size: 13px; }
+        }
+        if Store.distribution == "" && (Store.release != "" || update.missing): Rectangle {
+            y: parent.height - 75px; height: 62px; width: parent.width - 26px;
+            border-radius: 12px; background: update.missing ? Style.warn.with-alpha(0.1) : Style.tint;
+            Label {
+                x: 13px; width: parent.width - 150px; font-size: 14px; wrap: word-wrap;
+                text: update.missing ? "Falta elegir de qué equipo recibir las versiones" :
+                    Store.updates != "" ? Store.updates : "Versión " + Store.release;
+            }
+            Button {
+                x: parent.width - 131px; width: 122px; height: 36px; size: 14px;
+                caption: Store.source == "" ? "Elegir" : "Buscar ahora"; enabled: Store.updates != "Buscando…";
+                activate => {
+                    if Store.source == "" { root.choose(true, self.absolute-position.y + self.height); }
+                    else { Store.act(Op.search, "", ""); }
+                }
+            }
+        }
+    }
+}
+
+export component About inherits Panel {
+    height: 434px;
+    Image { width: 54px; height: 54px; y: 21px; source: Style.light ? @image-url("mark-light.svg") : @image-url("mark.svg"); }
+    Label { y: 81px; text: "Vano"; font-size: 25px; font-weight: 750; }
+    Label {
+        y: 119px; width: parent.width - 36px; horizontal-alignment: center;
+        text: Store.version; color: Style.muted; font-size: 13px; wrap: char-wrap;
+    }
+    Label { y: 168px; text: "Huella de este equipo"; font-size: 16px; }
+    fingerprint := TextInput {
+        y: 194px; width: parent.width - 44px; height: 47px; read-only: true;
+        horizontal-alignment: center; font-size: 13px; font-family: "DejaVu Sans Mono"; color: Style.muted;
+        text: Store.fingerprint; wrap: char-wrap;
+    }
+    Button {
+        y: 246px; width: 168px; height: 39px; icon: @image-url("copy.svg"); caption: "Copiar huella";
+        activate => { fingerprint.select-all(); fingerprint.copy(); }
+    }
+    Rectangle {
+        y: 298px; width: 300px; height: 119px; border-radius: 15px;
+        background: Palette.color-scheme == ColorScheme.dark ? #162732 : white;
+        AboutSlint { width: 280px; height: 110px; }
+    }
+}

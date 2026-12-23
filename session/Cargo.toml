@@ -1,0 +1,16 @@
+[package]
+name = "session"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rustls.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17"
+tempfile = "3"
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+unicode-width = { version = "0.2", default-features = false }

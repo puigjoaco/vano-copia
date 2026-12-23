@@ -1,0 +1,11 @@
+<resources>
+    <color name="bg">#F4F7F9</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="ink">#0C2230</color>
+    <color name="muted">#4D6471</color>
+    <color name="accent">#006B66</color>
+    <color name="onAccent">#FFFFFF</color>
+    <color name="line">#D5E2E7</color>
+    <color name="tint">#D2F3EF</color>
+    <color name="danger">#A13228</color>
+</resources>

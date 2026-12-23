@@ -1,0 +1,10 @@
+[Unit]
+Description=Actualizar el visor de Vano
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=4min
+# Tras un corte de energía, el ejecutable nuevo podría no arrancar siquiera.
+ExecStart=/bin/sh -ec 'if test -f "%h/.local/state/vano-instalacion/pendiente"; then exec "%h/.local/state/vano-instalacion/previo" actualizar; fi; exec "%h/.local/bin/vano" actualizar'

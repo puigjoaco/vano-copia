@@ -1,0 +1,212 @@
+import { Style, Label, Panel, Button, Action, Toggle, Glyph } from "controls.slint";
+import { Store, Op } from "store.slint";
+
+export component Setup inherits FocusScope {
+    in property <bool> compact;
+    private property <int> step: Store.setup;
+    private property <bool> repair: step >= 4;
+    private property <bool> failed: step == 5;
+    private property <image> empty;
+    private property <length> header: compact ? 53px : 58px;
+    private property <length> pad: compact ? 19px : 31px;
+    private property <length> inset: compact ? 23px : 31px;
+    private property <length> body: step == 1 ? (compact ? 436px : 455px) :
+        repair ? (failed ? 327px : 379px) : (compact ? 385px : 407px);
+    private property <bool> service: step == 3 && Store.access-error != "";
+    private property <length> extra: step == 1 ? 38px : service ? (Store.details ? 155px : 106px) : Store.notice == "" ? 0px : 58px;
+    focus-on-tab-navigation: false;
+    function send(op: Op, value: string) {
+        if !Store.busy { Store.act(op, "\{root.step}", value); }
+    }
+    function focus-step() {
+        if step == 1 { input.focus(); input.select-all(); } else { root.focus(); }
+    }
+    init => { root.focus-step(); }
+    changed step => { scroll.content-y = 0px; root.focus-step(); }
+    key-pressed(event) => {
+        if step == 2 && (event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+            root.send(Op.draft, Store.allow ? "off" : "on");
+            return accept;
+        }
+        if step == 2 && event.text == Key.Return {
+            root.send(Op.next, "");
+            return accept;
+        }
+        if event.text == Key.Escape && step != 1 {
+            root.send(Op.previous, "");
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        y: 0; height: root.header;
+        if root.repair: Button {
+            x: root.compact ? 19px : 34px; width: 37px; height: 37px;
+            icon: @image-url("back.svg"); flat: true; ink: Style.muted; name: "Volver";
+            activate => { root.send(Op.previous, ""); }
+        }
+        mark := Image {
+            x: (root.compact ? 19px : 34px) + (root.repair ? (root.compact ? 44px : 48px) : 0px);
+            width: root.compact ? 24px : 27px; height: self.width;
+            source: Style.light ? @image-url("mark-light.svg") : @image-url("mark.svg");
+        }
+        Label {
+            x: mark.x + (root.compact ? 31px : 36px); text: "Vano";
+            letter-spacing: -1px; font-size: root.compact ? 21px : 23px; font-weight: 770;
+        }
+        Rectangle {
+            x: mark.x + (root.compact ? 91px : 105px); width: 1px; height: 21px; background: Style.line;
+            Label { x: root.compact ? 12px : 17px; text: "Primer inicio"; color: Style.muted; }
+        }
+    }
+    scroll := Flickable {
+        y: root.header; height: parent.height - self.y; width: 100%;
+        content-width: self.width;
+        content-height: max(self.height, root.body + root.extra + 38px);
+        interactive: self.height < self.content-height;
+        Panel {
+            width: min(542px, root.width - 34px); height: root.body + root.extra;
+            x: (root.width - self.width) / 2;
+            y: (scroll.content-height - self.height) / 2 - 10px;
+            Rectangle {
+                x: root.pad; width: parent.width - 2 * root.pad;
+                if !root.repair: Rectangle {
+                    y: root.inset; height: 18px;
+                    HorizontalLayout {
+                        x: 0; y: 7px; width: parent.width - 86px; spacing: 6px;
+                        for i in 3: Rectangle {
+                            height: 4px; border-radius: 2px;
+                            background: i < root.step ? Style.accent : Style.line;
+                        }
+                    }
+                    Label {
+                        x: parent.width - 76px; width: 76px; horizontal-alignment: right;
+                        font-size: 13px; color: Style.muted; text: "Paso \{root.step} de 3";
+                    }
+                }
+                if root.step == 1: Image {
+                    y: root.inset + 38px; width: 190px; height: 116px;
+                    source: Store.art(Store.local-kind); image-fit: contain;
+                }
+                if root.repair || root.step == 3: Rectangle {
+                    y: root.repair ? root.inset + 4px : root.inset + 43px;
+                    width: root.repair ? 80px : 72px; height: self.width; border-radius: 24px;
+                    property <color> ink: root.failed ? Style.danger : root.repair ? Style.warn : Style.accent;
+                    border-width: 1px; border-color: self.ink.transparentize(0.74);
+                    background: self.ink.transparentize(0.92);
+                    Glyph {
+                        source: root.failed ? @image-url("warning.svg") : root.repair ? @image-url("lock.svg") : @image-url("download.svg");
+                        size: root.repair ? 35px : 30px; colorize: parent.ink;
+                    }
+                }
+                title := Label {
+                    y: root.inset + (root.repair ? 105px : root.step == 1 ? 165px : root.step == 2 ? 38px : 136px);
+                    width: parent.width; horizontal-alignment: center;
+                    font-size: root.compact ? 23px : 27px; font-weight: 740; letter-spacing: -0.8px;
+                    text: root.step == 1 ? "¿Cómo se llama este equipo?" :
+                        root.step == 2 ? "¿Quieres entrar a este\nequipo desde otros?" :
+                        root.step == 3 ? "Actualizaciones automáticas" :
+                        root.failed ? "No se pudo reparar Vano" : "Falta un ajuste para\ncompartir este escritorio";
+                }
+                if root.step != 2: Label {
+                    y: title.y + title.height + (root.repair ? 18px : 9px);
+                    width: root.repair ? min(400px, parent.width) : parent.width;
+                    horizontal-alignment: center; wrap: word-wrap;
+                    color: Style.muted; font-weight: 460;
+                    text: root.step == 1 ? "Así lo reconocerás en tus otros equipos." :
+                        root.step == 3 ? "Cuando vincules tus equipos, elige en Ajustes cuál le enviará las versiones nuevas." :
+                        root.failed ? "El acceso sigue apagado. Reintenta ahora o hazlo después desde Este equipo." :
+                        "Vano puede arreglarlo ahora. También puedes seguir y usarlo solo para entrar a otros equipos.";
+                }
+                if root.step == 1: Label {
+                    y: root.body - root.inset - 140px; x: 0; text: "Nombre de este equipo";
+                }
+                field := Rectangle {
+                    visible: root.step == 1;
+                    y: root.body - root.inset - 112px; height: 49px;
+                    border-radius: 12px; border-width: input.has-focus ? 2px : 1px;
+                    border-color: Store.notice != "" ? Style.danger : input.has-focus ? Style.accent : Style.edge;
+                    background: Style.button;
+                    input := TextInput {
+                        single-line: true; accessible-label: "Nombre de este equipo";
+                        color: Style.fg; font-size: 16px; vertical-alignment: center;
+                        width: parent.width - 28px; height: 100%;
+                        text: Store.suggestion;
+                        edited => { root.send(Op.draft, self.text); }
+                        accepted => { root.send(Op.next, self.text); }
+                    }
+                }
+                for option[i] in ["Ahora no", "Sí, permitir"]: Action {
+                    visible: root.step == 2; enabled: !Store.busy;
+                    y: root.body - root.inset - 223px + i * 90px; height: 70px; radius: 14px;
+                    property <bool> selected: Store.allow == (i == 1);
+                    accessible-role: radio-button; accessible-checked: self.selected;
+                    name: option; activate => { root.send(Op.draft, i == 1 ? "on" : "off"); }
+                    step(d) => { root.send(Op.draft, Store.allow ? "off" : "on"); }
+                    Rectangle {
+                        border-radius: 14px; border-width: 1px;
+                        border-color: parent.selected ? Style.accent : Style.edge;
+                        background: parent.selected || parent.hovered ? Style.tint : Style.button;
+                        Rectangle {
+                            x: 17px; width: 19px; height: 19px; border-radius: 10px;
+                            border-width: Store.allow == (i == 1) ? 5px : 1px;
+                            border-color: Store.allow == (i == 1) ? Style.accent : Style.muted;
+                        }
+                        Label { x: 50px; y: 14px; text: option; }
+                        Label {
+                            x: 50px; y: 36px; color: Style.muted; font-size: 13px; font-weight: 470;
+                            text: i == 0 ? "Puedes activarlo después en Este equipo." : "Solo podrán entrar los equipos que vincules.";
+                        }
+                    }
+                }
+                if root.step == 3: Toggle {
+                    y: root.body - root.inset - 106px; height: 43px;
+                    name: "Actualizar Vano automáticamente"; checked: Store.update;
+                    enabled: !Store.busy;
+                    activate => { root.send(Op.draft, Store.update ? "off" : "on"); }
+                }
+                if Store.notice != "": Label {
+                    y: root.body - root.inset - 57px; height: root.step == 1 ? 37px : root.service ? root.extra - 45px : 52px;
+                    width: 100%; wrap: word-wrap;
+                    text: Store.notice + (root.service && Store.details ? "\n" + Store.access-error : "");
+                    font-size: 14px; color: Store.level == 2 ? Style.danger : Style.accent;
+                }
+                if root.service: HorizontalLayout {
+                    y: parent.height - root.inset - 95px; width: parent.width; height: 40px; spacing: 8px;
+                    Button {
+                        caption: Store.details ? "Ocultar detalles" : "Ver detalles"; size: 14px;
+                        activate => { Store.details = !Store.details; }
+                    }
+                    Button {
+                        caption: "Empezar sin acceso"; size: 14px; enabled: !Store.busy;
+                        activate => { root.send(Op.skip, ""); }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - root.inset - 43px; height: 43px;
+                    if root.step != 1: Button {
+                        x: 0; width: root.repair ? (parent.width - 12px) * 0.44 : 100px;
+                        caption: root.repair ? "Seguir sin acceso" : "Atrás"; flat: !root.repair;
+                        icon: root.repair ? root.empty : @image-url("back.svg");
+                        enabled: !Store.busy;
+                        activate => { root.send(root.repair ? Op.skip : Op.previous, ""); }
+                    }
+                    Button {
+                        x: parent.width - self.width; width: root.repair ? (parent.width - 12px) * 0.56 :
+                            Store.busy ? 147px : root.service ? 114px : (root.step == 3 ? 97px : 106px) - (root.compact ? 8px : 0px);
+                        primary: true; enabled: !Store.busy && !Store.repairing; guard: "\{root.step}";
+                        opacity: self.enabled ? 1 : 0.6;
+                        icon: root.repair ? @image-url("refresh.svg") : root.empty;
+                        caption: root.repair ? (Store.repairing ? "Reparando…" : root.failed ? "Reintentar" : "Reparar") :
+                            Store.busy ? (root.step == 3 ? "Empezando…" : "Comprobando…") :
+                            root.service ? "Reintentar" : root.step == 3 ? "Empezar" : "Continuar";
+                        activate => {
+                            if root.repair { Store.repair("\{root.step}"); }
+                            else { root.send(Op.next, input.text); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

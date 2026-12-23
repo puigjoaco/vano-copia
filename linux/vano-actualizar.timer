@@ -1,0 +1,11 @@
+[Unit]
+Description=Comprobar actualizaciones de Vano en reposo
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=graphical-session.target

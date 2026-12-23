@@ -1,0 +1,35 @@
+# Vano V16
+[Unit]
+Description=Vano · acceso vinculado solo durante SDDM
+Requires=vano-pantalla.socket
+After=vano-pantalla.socket systemd-logind.service
+StartLimitIntervalSec=0
+[Service]
+User=@USER@
+ExecStart=/usr/local/lib/vano/vano-inicio red @SDDM@
+OpenFile=/run/vano-pantalla.sock:greeter
+Restart=always
+RestartSec=1
+RuntimeDirectory=vano-inicio
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectHome=tmpfs
+BindReadOnlyPaths=-/home/@USER@/.local/bin -/home/@USER@/.local/state/vano
+InaccessiblePaths=-/home/@USER@/.local/state/vano/portal
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+LimitCORE=0
+UMask=0077
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+[package]
+name = "transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+reed-solomon-erasure = { version = "6", default-features = false }
+opus = "0.3.1"
+png = "0.18"
+anyhow.workspace = true
+protocol.workspace = true
+session.workspace = true
+quinn.workspace = true
+quinn-proto = { version = "0.11", default-features = false }
+rustls.workspace = true
+ring = "0.17"
+tokio.workspace = true
+if-addrs = "0.14"
+socket2 = { version = "0.6", features = ["all"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { workspace = true, features = ["process"] }
+
+[dev-dependencies]
+tempfile = "3"

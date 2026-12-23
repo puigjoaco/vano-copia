@@ -1,0 +1,9 @@
+# Vano V16
+[Unit]
+Description=Vano · enlace privado con SDDM
+[Socket]
+ListenStream=/run/vano-pantalla.sock
+SocketMode=0600
+Accept=yes
+RemoveOnStop=yes
+MaxConnections=3

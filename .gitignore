@@ -1,0 +1,13 @@
+target/
+build/
+.gradle/
+.cxx/
+.kotlin/
+.idea/
+*.iml
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+**/jniLibs/**/*.so

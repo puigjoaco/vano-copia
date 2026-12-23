@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 166">
+  <radialGradient id="light">
+    <stop stop-color="#fff"/>
+    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+  <ellipse cx="130" cy="87" rx="126" ry="79" fill="url(#light)"/>
+</svg>

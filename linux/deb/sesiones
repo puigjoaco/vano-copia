@@ -1,0 +1,76 @@
+#!/bin/sh
+# La misma rutina para postinst y prerm. No abrir archivos del usuario ni
+# ejecutar su binario como root. Incluir los gestores de usuario persistentes.
+set -eu
+case "$1" in
+    configure|remove|abort-remove) ;;
+    *) exit 0 ;;
+esac
+resume() {
+    marker=$runtime/vano-reanudar-$unit
+    if session test -d "$marker"; then return 0; fi
+    [ "$1" = configure ] || return 1
+    # Las marcas no sobreviven a un reinicio. systemd conserva el resultado
+    # de la condición, también si no se llegó a crear proceso alguno.
+    status=$(session systemctl --user show -p ActiveState -p ConditionResult -p ConditionTimestampMonotonic "$unit") || return 1
+    echo "$status" | grep -qx ActiveState=inactive &&
+        echo "$status" | grep -qx ConditionResult=no &&
+        echo "$status" | grep -Eq '^ConditionTimestampMonotonic=[1-9][0-9]*$'
+}
+failed=0
+for bus in /run/user/[0-9]*/bus; do
+    [ -S "$bus" ] || continue
+    runtime=${bus%/bus}
+    uid=${runtime##*/}
+    case "$uid" in *[!0-9]*|0) continue ;; esac
+    gid=$(id -g "$uid") || continue
+    session() {
+        setpriv --reuid "$uid" --regid "$gid" --init-groups --no-new-privs --reset-env \
+            env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+            timeout -k 2 "${limit:-60}" "$@" </dev/null
+    }
+    if [ "$1" != remove ]; then
+        if [ "$1" = configure ]; then
+            # La entrada personal tiene prioridad sobre la del paquete.
+            session systemctl --user is-active --quiet graphical-session.target || continue
+            session pgrep -u "$uid" -x plasmashell >/dev/null || continue
+            if ! limit=300 session /usr/lib/vano/vano reinstalar; then
+                echo "Vano: no se pudo adoptar la instalación del usuario $uid. Se reintentará al iniciar sesión." >&2
+                continue
+            fi
+            if [ -f /usr/local/lib/vano/.v16 ]; then
+                /usr/lib/vano/vano inicio-paquete "$uid" ||
+                    echo "Vano: comprueba el acceso después de reiniciar en Este equipo." >&2
+            fi
+        fi
+        # Al reinstalar o abortar la retirada no habrá otro inicio de sesión.
+        for unit in vano.service vano-actualizar.timer; do
+            if resume "$1"; then
+                if session systemctl --user is-enabled --quiet "$unit"; then
+                    session systemctl --user start "$unit" || echo "Vano: no arrancó $unit." >&2
+                fi
+                if session test -d "$marker"; then session rmdir "$marker" || :; fi
+            fi
+        done
+    else
+        # Una unidad inexistente (p. ej. el reloj en la torre) no es un error.
+        for unit in vano-actualizar.timer vano-actualizar.service vano.service; do
+            if [ "$unit" != vano-actualizar.service ] &&
+                session systemctl --user is-enabled --quiet "$unit" &&
+                session systemctl --user is-active --quiet "$unit"; then
+                session mkdir -p "$runtime/vano-reanudar-$unit" || :
+            fi
+            session systemctl --user stop "$unit" || :
+            state=$(session systemctl --user show -p ActiveState --value "$unit") || state=
+            case "$state" in
+                inactive|failed) ;;
+                *) echo "Vano: no se confirmó la parada de $unit para UID $uid." >&2; failed=1 ;;
+            esac
+        done
+    fi
+done
+# abort-remove puede reanudar las unidades personales, pero no reinstalar V16.
+if [ "$1" = remove ] && [ "$failed" = 0 ] && { [ -e /usr/local/lib/vano/.v16 ] || [ -L /usr/local/lib/vano/.v16 ]; }; then
+    /usr/lib/vano/vano inicio-paquete retirar
+fi
+exit "$failed"

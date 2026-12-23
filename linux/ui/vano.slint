@@ -1,0 +1,591 @@
+import { Style, Label, Panel, Button, Action, Glyph, RowButton } from "controls.slint";
+import { Device, PairTile, LocalStrip, LoginPanel } from "equipment.slint";
+import { Store, Computer, Op, Pair, Step, Choice, Login } from "store.slint";
+import { LinkPage } from "link.slint";
+import { Setup } from "setup.slint";
+import { Settings, About } from "settings.slint";
+import { Confirmation, Countdown, SessionBar, Notice } from "dialogs.slint";
+
+enum Page { devices, link, local, settings, about }
+
+export component Vano inherits Window {
+    title: "Vano";
+    icon: @image-url("mark.svg");
+    default-font-family: "Ubuntu Sans";
+    background: Style.bg;
+    preferred-width: 1000px;
+    preferred-height: 690px;
+    min-width: 420px;
+    min-height: 420px;
+
+    private property <Page> page: Page.devices;
+    private property <bool> compact: self.width < 640px;
+    private property <length> margin: compact ? 17px : 34px;
+    private property <length> header: compact ? 53px : 58px;
+    private property <length> content: self.width - 2 * margin;
+    private property <bool> counting: Store.seconds > 0;
+    private property <bool> tabs: compact && !counting && (page == Page.devices || page == Page.local);
+    private property <int> columns: compact ? 1 : self.width < 900px ? 2 : 3;
+    private property <int> count: Store.targets.length;
+    // Tres destinos llenan la fila inicial. En las listas largas v3 conserva
+    // también una entrada al final, junto a los últimos dispositivos.
+    private property <bool> tile: count != 3;
+    private property <bool> dense: count > 2 || has-banner;
+    private property <bool> show-notice: (!Store.failed || Store.retry-cut) && (Store.pending != "" || Store.notice != "");
+    private property <Login> login-state: Store.login;
+    private property <bool> login-dismissed;
+    private property <bool> repair-login;
+    private property <bool> login-working: Store.login-progress != "";
+    changed login-state => { login-dismissed = false; }
+    changed login-working => { if !login-working && !modal && page == Page.local { Style.restore += 1; } }
+    private property <bool> show-login: page == Page.devices && !Store.failed && !show-notice && !login-dismissed &&
+        ((Store.enabled && Store.login-installed && (Store.login-repair || login-state == Login.stale || login-state == Login.package)) ||
+        (compact && !Store.enabled && Store.login-continues));
+    Timer { running: Store.login-cancelled; interval: 3s; triggered => { Store.login-cancelled = false; } }
+    private property <bool> has-banner: Store.incoming != "" || show-notice || show-login;
+    private property <length> row-height: compact ? 171px : dense ? 285px : 318px;
+    private property <length> top: (compact ? 108px : 61px) + banner-height;
+    private property <length> banner-height: (Store.incoming != "" ? 90px : 0px) + (show-notice ? notice.height + 16px : show-login ? login-warning.height + 16px : 0px);
+    private property <length> bottom: top + (count == 0 ? 380px : row-height * (floor((count - (tile ? 0 : 1)) / columns) + 1) + (compact && tile ? -60px : 2px));
+    private property <length> local-top: (compact ? 221px : 149px) + (Store.incoming != "" ? 31px : 0px) + banner-height;
+    private property <bool> explain;
+    private property <bool> show-detail;
+    private property <bool> failed: Store.failed;
+    changed failed => {
+        show-detail = false;
+        if failed && !modal && page != Page.link { root.go(Page.devices); }
+    }
+    private property <int> menu-index;
+    private property <length> permissions: max(1, Store.devices.length) * 59px;
+    private property <int> requested: -1;
+    private property <bool> choose-other;
+    private property <Computer> selected;
+    private property <bool> selecting-origin;
+    private property <length> anchor;
+    private property <length> right-edge;
+    private property <Op> operation;
+    private property <bool> modal <=> Style.modal;
+    private property <string> session: Store.session;
+    changed session => { explain = false; }
+    private property <bool> waiting: Store.waiting;
+    changed waiting => { explain = false; }
+    Timer { running: root.explain; interval: 4s; triggered => { root.explain = false; } }
+    private property <string> notice-text: Store.notice;
+    changed notice-text => { if notice-text != "" { scroll.content-y = 0px; } }
+    private property <int> reply: Store.reply;
+    changed reply => {
+        if modal && dialog.serial == reply && Store.dialog-error == "" {
+            // La fila que abrió la confirmación deja de existir al confirmar la baja.
+            if operation == Op.revoke || operation == Op.forget { Style.opener += 1; }
+            root.cancel();
+        }
+    }
+    changed counting => {
+        scroll.content-y = 0px;
+        if counting { countdown.focus(); }
+        else { keys.focus(); }
+    }
+    Timer {
+        running: root.choose-other && !root.counting;
+        interval: 16ms;
+        triggered => {
+            root.choose-other = false;
+            if Store.other >= 1 { root.requested = Store.other; }
+            else { selector.focus(); }
+        }
+    }
+    function go(target: Page) {
+        Store.login-cancelled = false;
+        Store.act(Op.dismiss, "\{Store.reply}", Store.notice);
+        root.explain = false;
+        page = target;
+        scroll.content-y = 0px;
+        if target == Page.devices { keys.focus(); } else { back.focus(); }
+    }
+    function reveal(y: length, h: length) {
+        if y + scroll.content-y < 6px { scroll.content-y = min(0px, 6px - y); }
+        else if y + h + scroll.content-y > scroll.height - 6px {
+            scroll.content-y = max(scroll.height - scroll.content-height, scroll.height - y - h - 6px);
+        }
+    }
+    function move(index: int, delta: int) {
+        requested = -1;
+        requested = mod(index + delta + count + (tile ? 1 : 0), count + (tile ? 1 : 0));
+    }
+    function choose(origin: bool, y: length) {
+        Store.act(Op.dismiss, "\{Store.reply}", Store.notice); menu-index = 0;
+        selecting-origin = origin;
+        anchor = y;
+        choose.show();
+    }
+    function pick(item: Computer) {
+        // Leer la opción antes de desmontar las filas del menú emergente.
+        if selecting-origin {
+            selected = item;
+            choose.close();
+            root.confirm(Op.source);
+        } else {
+            Store.act(Op.preferred, item.pin, "");
+            choose.close();
+        }
+    }
+    function confirm(op: Op) {
+        if Store.reload-pending && (op == Op.revoke || op == Op.forget) { scroll.content-y = 0px; Store.act(Op.dismiss, "\{Store.reply}", Store.notice); return; }
+        Store.act(Op.dismiss, "\{Store.reply}", Store.notice);
+        operation = op;
+        dialog.draft = op == Op.address ? selected.address : op == Op.rename ? Store.local-name : "";
+        dialog.keep = false;
+        modal = true;
+        dialog.begin();
+    }
+    function cancel() {
+        root.quitting = false;
+        modal = false; restore-focus.running = true; Store.act(Op.dismiss, "\{Store.reply}", Store.notice);
+    }
+    restore-focus := Timer {
+        running: false; interval: 20ms;
+        triggered => {
+            self.running = false;
+            if !root.modal {
+                if root.page == Page.devices { selector.focus(); } else { back.focus(); }
+                Style.restore += 1;
+            }
+        }
+    }
+    function access(on: bool) {
+        if (Store.incoming != "" || Store.login-continues) && !on { root.confirm(Op.access); }
+        else { Store.act(Op.access, "", on ? "on" : "off"); }
+    }
+    function locked() {
+        scroll.content-y = 0px;
+        if Store.occupied { root.explain = true; }
+        else { Store.act(Op.blocked, "", ""); }
+    }
+    private property <Page> return-page;
+    private property <Step> phase: Pair.step;
+    private property <bool> quitting;
+    callback quit();
+    changed phase => {
+        if root.modal && operation == Op.leave && !Pair.confirming { root.cancel(); }
+        if phase == Step.closed {
+            if root.quitting { root.quit(); }
+            else { root.go(root.return-page); }
+        } else {
+            if phase == Step.done || phase == Step.failed { root.quitting = false; }
+            if root.page != Page.link { root.return-page = root.page; }
+            root.page = Page.link;
+            scroll.content-y = 0px;
+            if phase == Step.alias { link-page.edit-alias(); }
+            else if phase == Step.searching && link-page.manual { link-page.resume(); }
+            else if Style.keyboard { back.focus(); }
+            else { keys.focus(); }
+        }
+    }
+    public function confirm-close() -> bool {
+        if Pair.step == Step.saving { return true; }
+        if !Pair.confirming { return false; }
+        root.quitting = true;
+        root.confirm(Op.leave);
+        return true;
+    }
+    function leave() {
+        if Pair.closing || Store.busy || Pair.step == Step.saving { return; }
+        if phase == Step.searching && link-page.manual {
+            link-page.manual = false;
+            Pair.send(Choice.clear, "");
+            if Style.keyboard { back.focus(); } else { keys.focus(); }
+        }
+        else if Pair.confirming { root.confirm(Op.leave); }
+        else {
+            if Pair.partial || Pair.manage || (Pair.mobile && phase == Step.done) { root.return-page = Page.local; }
+            Pair.send(Choice.leave, "");
+        }
+    }
+    function link() {
+        if Store.outgoing != "" { Store.act(Op.blocked, "", "link"); }
+        else if !Store.failed { Pair.send(Choice.computers, ""); }
+    }
+
+    if Style.glass: Image {
+        width: 100%; height: 100%;
+        source: Style.light ? @image-url("light.png") : @image-url("dark.png");
+        image-fit: fill;
+    }
+    forward-focus: keys;
+    if Store.setup > 0 && !Store.failed: Setup { compact: root.compact; }
+    keys := FocusScope {
+        visible: Store.failed || (Store.loaded && Store.setup == 0);
+        enabled: self.visible && !root.modal;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            Style.keyboard = true;
+            if event.text == Key.Escape {
+                if root.counting { Store.act(Op.stop, "", ""); }
+                else if root.page == Page.link { root.leave(); }
+                else if root.page != Page.devices { root.go(Page.devices); }
+                else if root.show-login { root.login-dismissed = true; }
+                else { Store.act(Op.dismiss, "\{Store.reply}", Store.notice); }
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            y: 0; height: root.header;
+            back := Button {
+                visible: root.page != Page.devices || root.counting;
+                x: root.compact ? 19px : 34px; width: 37px; height: 37px;
+                icon: @image-url("back.svg"); icon-size: 21px;
+                flat: true; ink: Style.muted; name: "Volver";
+                enabled: Pair.step != Step.saving && !Pair.closing;
+                activate => {
+                    if root.page == Page.link { root.leave(); }
+                    else { root.go(Page.devices); }
+                }
+            }
+            mark := Image {
+                x: root.page == Page.devices && !root.counting ? (root.compact ? 19px : 34px) : (root.compact ? 63px : 82px);
+                width: root.compact ? 24px : 27px; height: self.width;
+                source: Style.light ? @image-url("mark-light.svg") : @image-url("mark.svg");
+            }
+            Label {
+                x: mark.x + (root.compact ? 31px : 36px);
+                text: "Vano"; letter-spacing: -1px;
+                font-size: root.compact ? 21px : 23px; font-weight: 770;
+            }
+            if root.counting || (root.page != Page.devices && root.page != Page.settings): Rectangle {
+                x: root.compact ? 154px : 187px; width: 1px; height: 21px; background: Style.line;
+                Label {
+                    x: root.compact ? 12px : 17px;
+                    text: root.counting ? "Al abrir Vano" : root.page == Page.link ? "Vincular equipo" :
+                        root.page == Page.about ? "Acerca de Vano" : "Este equipo";
+                    color: Style.muted;
+                }
+            }
+            if root.page == Page.devices && !root.counting: Button {
+                x: parent.width - (root.compact ? 49px : 64px); width: 37px; height: 37px;
+                icon: @image-url("menu.svg"); icon-size: 22px; flat: true; name: "Menú de Vano";
+                activate => { Store.act(Op.dismiss, "\{Store.reply}", Store.notice); root.menu-index = 0; menu.show(); }
+            }
+        }
+
+        scroll := Flickable {
+            y: root.header; width: 100%;
+            height: root.height - self.y - (root.tabs ? 71px : 0px);
+            content-width: self.width;
+            content-height: max(self.height, root.counting ? 432px : root.page == Page.devices ?
+                root.bottom + (root.compact ? 28px : 182px) : root.page == Page.local ?
+                local.height + 31px : root.page == Page.settings ? settings.height + 24px :
+                root.page == Page.link ? link-page.height + 35px : 462px);
+            interactive: self.content-height > self.height;
+            countdown := Countdown {
+                visible: root.counting;
+                width: min(root.content, 542px); x: (root.width - self.width) / 2;
+                y: (scroll.content-height - self.height) / 2 - 9px;
+                other => { root.choose-other = true; }
+            }
+            Rectangle {
+                visible: !root.counting && root.page == Page.devices;
+                x: root.margin; y: 9px; width: root.content; height: root.bottom + 153px;
+                property <length> column: (self.width + 18px) / root.columns - 18px;
+                Label {
+                    x: 0; y: 0; height: root.compact ? 33px : 41px;
+                    text: "Equipos"; font-size: root.compact ? 29px : 33px;
+                    font-weight: 750; letter-spacing: -1.1px;
+                }
+                if root.count >= 3 && !Store.failed: Button {
+                    width: root.width >= 800px || root.compact ? 169px : 40px; height: 39px;
+                    x: root.compact ? parent.width - self.width : parent.width - self.width - 315px; y: 0;
+                    opacity: Store.blocked ? 0.5 : 1;
+                    caption: self.width > 50px ? "Vincular equipo" : ""; name: "Vincular equipo"; icon: @image-url("plus.svg");
+                    activate => { root.link(); }
+                }
+                selector := Action {
+                    visible: root.count > 0 && !Store.failed;
+                    x: parent.width - self.width; y: root.compact ? 46px : 0px;
+                    width: root.compact ? parent.width : Store.preferred == "" ? 270px : 298px;
+                    height: root.compact ? 45px : 41px;
+                    name: "Al abrir Vano, " + Store.preference;
+                    activate => { root.choose(false, self.absolute-position.y + self.height); }
+                    Rectangle {
+                        background: parent.hovered ? Style.strong : Style.button;
+                        border-radius: 13px; border-width: 1px; border-color: Style.edge;
+                        Glyph { x: 14px; source: @image-url("bolt.svg"); colorize: Style.accent; size: 17px; }
+                        Label { x: 38px; font-size: 14px; font-weight: 500; color: Style.muted; text: "Al abrir Vano"; }
+                        Label {
+                            x: 125px; width: parent.width - 163px; horizontal-alignment: right;
+                            font-size: 14px; font-weight: 680; overflow: elide; text: Store.preference;
+                        }
+                        Glyph { x: parent.width - 30px; source: @image-url("down.svg"); colorize: Style.fg; size: 16px; }
+                    }
+                }
+                if Store.incoming != "": SessionBar { y: root.top - root.banner-height; explain: root.explain; }
+                notice := Notice {
+                    y: root.top - self.height - 16px; visible: root.show-notice;
+                    disable => { root.confirm(Op.access); }
+                }
+                login-warning := LoginPanel {
+                    visible: root.show-login; brief: true;
+                    close => { root.login-dismissed = true; }
+                    confirm(repair) => { root.repair-login = repair; root.confirm(Op.login); }
+                    y: root.top - self.height - 16px;
+                    reveal => { root.reveal(self.y + 9px, self.height); }
+                }
+                if root.count == 0 || Store.failed: Rectangle {
+                    y: root.top; height: 380px;
+                    Image { y: 58px; width: 220px; height: 140px; source: @image-url("tower.svg"); }
+                    Label {
+                        y: 212px; font-size: 24px;
+                        width: parent.width; horizontal-alignment: center; wrap: word-wrap;
+                        text: Store.failed ? "No se pudieron leer los datos de Vano"
+                            : !Store.loaded ? "Cargando equipos…" : "Todavía no hay equipos";
+                    }
+                    if Store.loaded && !Store.failed: Label {
+                        y: 250px; width: min(490px, parent.width); horizontal-alignment: center; wrap: word-wrap;
+                        text: "Instala Vano en tu otro computador y pulsa Vincular equipo en ambos.";
+                        color: Style.muted;
+                    }
+                    if Store.loaded || Store.failed: Button {
+                        y: Store.failed ? 281px : 310px; width: 175px; height: 43px;
+                        x: (parent.width - self.width) / 2 - (Store.failed ? 72px : 0px);
+                        caption: Store.failed ? "Reintentar" : "Vincular equipo"; primary: true;
+                        icon: Store.failed ? @image-url("refresh.svg") : @image-url("plus.svg");
+                        activate => { if Store.failed { Store.act(Op.refresh, "", ""); } else { root.link(); } }
+                    }
+                }
+                if Store.failed: Button {
+                    y: root.top + 281px; x: parent.width / 2 + 28px; width: 133px; height: 43px;
+                    caption: root.show-detail ? "Ocultar detalles" : "Ver detalles"; size: 14px;
+                    activate => { root.show-detail = !root.show-detail; }
+                }
+                if Store.failed && root.show-detail: Label {
+                    y: root.top + 335px; width: parent.width; horizontal-alignment: center;
+                    text: Store.read-error; wrap: word-wrap; color: Style.muted;
+                }
+                if Store.failed && Store.outgoing != "": Button {
+                    y: root.top + 12px; width: 218px; height: 42px; destructive: true;
+                    caption: Store.progress == "Conectado" ? "Desconectar el visor" : "Cancelar conexión";
+                    activate => { Store.act(Op.cancel, Store.outgoing-id, ""); }
+                }
+                for item[i] in Store.targets: Device {
+                    visible: !Store.failed;
+                    x: mod(i, root.columns) * (parent.column + 18px);
+                    y: root.top + floor(i / root.columns) * root.row-height;
+                    width: parent.column; first: i == 0; item: item;
+                    compact: root.compact; dense: root.dense;
+                    locked => { root.locked(); }
+                    requested: root.requested == i;
+                    reveal => { root.requested = -1; root.reveal(self.y + 9px, self.height); }
+                    address => { root.selected = item; root.confirm(Op.address); }
+                    options => {
+                        root.selected = item; root.right-edge = self.absolute-position.x + self.width - 10px;
+                        Store.act(Op.dismiss, "\{Store.reply}", Store.notice); root.menu-index = 0;
+                        root.anchor = self.absolute-position.y + 51px; options.show();
+                    }
+                    step(d) => { root.move(i, d); }
+                }
+                link := PairTile {
+                    visible: root.tile && root.count > 0 && !Store.failed;
+                    x: mod(root.count, root.columns) * (parent.column + 18px);
+                    y: root.top + floor(root.count / root.columns) * root.row-height;
+                    width: parent.column; compact: root.compact; height: root.compact ? 88px : root.row-height - 18px;
+                    requested: root.requested == root.count;
+                    changed has-focus => { if self.has-focus { root.requested = -1; root.reveal(self.y + 9px, self.height); } }
+                    activate => { root.link(); }
+                    step(d) => { root.move(root.count, d); }
+                }
+                if !root.compact && Store.loaded && !Store.failed: LocalStrip {
+                    x: 0; y: root.bottom; width: parent.width;
+                    manage => { root.go(Page.local); }
+                    edit => { root.confirm(Op.rename); }
+                    toggle(on) => { root.access(on); }
+                }
+            }
+            local := Rectangle {
+                visible: !root.counting && root.page == Page.local;
+                width: min(root.content, 750px); x: (root.width - self.width) / 2;
+                y: 12px;
+                property <length> list-top: root.local-top + login.height + 15px;
+                height: self.list-top + root.permissions + (root.compact ? 166px : 115px);
+                LocalStrip {
+                    y: 0; full: true; compact: root.compact;
+                    edit => { root.confirm(Op.rename); }
+                    toggle(on) => { root.access(on); }
+                }
+                if root.show-notice: Notice { y: root.compact ? 202px : 131px; disable => { root.confirm(Op.access); } }
+                if Store.incoming != "": Rectangle {
+                    y: root.local-top - 132px; height: 107px;
+                    Label { x: 3px; y: 0; text: Store.waiting ? "Reconexión" : "Conectado ahora"; font-size: 18px; }
+                    SessionBar { y: 32px; explain: root.explain; }
+                }
+                login := LoginPanel {
+                    y: root.local-top - 13px;
+                    confirm(repair) => { root.repair-login = repair; root.confirm(Op.login); }
+                    reveal => { root.reveal(local.y + self.y, self.height); }
+                }
+                Label { x: 3px; y: local.list-top - 13px; text: "Pueden entrar"; font-size: 18px; }
+                Panel {
+                    y: local.list-top + 19px; height: root.permissions; border-radius: 16px;
+                    if Store.devices.length == 0: Label { text: "Nadie todavía"; color: Style.muted; }
+                    for item[i] in Store.devices: Rectangle {
+                        height: 59px; y: i * 59px;
+                        if i > 0: Rectangle { y: 0; height: 1px; background: Style.line; }
+                        Image { x: 16px; width: 72px; height: 48px; source: Store.art(item.kind); }
+                        Label {
+                            x: 100px; width: parent.width - 210px; overflow: elide;
+                            y: item.pin == Store.incoming ? 9px : 18px; text: item.name; font-size: 16px;
+                        }
+                        if item.pin == Store.incoming: Label { x: 100px; y: 31px; text: !Store.occupied ? "Puede volver a entrar" : Store.waiting ? "Esperando reconexión" : "Conectado ahora"; font-size: 13px; color: Style.muted; }
+                        Button {
+                            x: parent.width - 91px; width: 74px; height: 36px; caption: "Quitar"; size: 14px;
+                            name: "Quitar a " + item.name;
+                            activate => { root.selected = item; root.confirm(Op.revoke); }
+                        }
+                    }
+                }
+                Button {
+                    y: local.list-top + root.permissions + 35px; height: 43px;
+                    x: root.compact ? 0px : parent.width / 2 - 216px; width: root.compact ? parent.width : 176px;
+                    opacity: Store.blocked ? 0.5 : 1; icon: @image-url("plus.svg"); caption: "Vincular equipo"; activate => { root.link(); }
+                }
+                Button {
+                    y: local.list-top + root.permissions + (root.compact ? 86px : 35px); height: 43px;
+                    x: root.compact ? 0px : parent.width / 2 - 23px; width: root.compact ? parent.width : 239px;
+                    opacity: Store.blocked ? 0.5 : 1; icon: @image-url("mobile.svg"); caption: "Dejar entrar al teléfono";
+                    flat: true; ink: Style.accent;
+                    activate => { if Store.outgoing != "" { Store.act(Op.blocked, "", "link"); } else { Pair.send(Choice.phone, ""); } }
+                }
+            }
+            settings := Settings {
+                visible: root.page == Page.settings && !root.counting;
+                disable => { root.confirm(Op.access); }
+                x: (root.width - self.width) / 2; y: 16px; width: min(root.content, 820px);
+                choose(origin, y) => { root.choose(origin, y); }
+            }
+            if root.page == Page.about: About {
+                width: min(root.content, 542px); x: (root.width - self.width) / 2;
+                y: (scroll.content-height - self.height) / 2;
+            }
+            link-page := LinkPage {
+                visible: root.page == Page.link; available: root.content; narrow: root.compact;
+                x: (root.width - self.width) / 2;
+                y: root.compact && Pair.step == Step.searching && !self.manual ? 17px : (scroll.content-height - self.height) / 2 - 8px;
+                back => { root.leave(); }
+            }
+        }
+        if root.tabs: Rectangle {
+            y: root.height - 71px; height: 71px; background: Style.panel;
+            Rectangle { y: 0; height: 1px; background: Style.line; }
+            for tab[i] in ["Equipos", "Este equipo"]: Action {
+                x: 16px + i * (self.width + 8px);
+                width: (parent.width - 40px) / 2; height: 56px;
+                private property <bool> current: (root.page == Page.devices) == (i == 0);
+                name: tab;
+                activate => { root.go(i == 0 ? Page.devices : Page.local); }
+                Rectangle {
+                    property <bool> active: parent.current;
+                    border-radius: 14px; background: parent.current ? Style.tint : transparent;
+                    Glyph {
+                        y: 8px; size: 21px;
+                        colorize: parent.active ? Style.accent : Style.muted;
+                        source: i == 0 ? @image-url("devices.svg") : @image-url("laptop.svg");
+                    }
+                    Label {
+                        y: 30px; text: tab; font-size: 13.5px;
+                        color: parent.active ? Style.accent : Style.muted;
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        visible: root.modal; background: Style.light ? #19364366 : #010d18a8;
+        TouchArea { clicked => { root.cancel(); } }
+        dialog := Confirmation {
+            op: root.operation; item: root.selected; width: min(452px, root.content);
+            repair-login: root.repair-login;
+            cancel => { root.cancel(); }
+            leave => { root.modal = false; Pair.send(Choice.leave, ""); }
+        }
+    }
+    choose := PopupWindow {
+        width: min(root.content, 315px); height: min(350px, 16px + 42px * (root.count + 1));
+        x: root.width - self.width - max(root.margin, root.page == Page.settings ? (root.width - 820px) / 2 + 20px : 0px);
+        y: max(8px, root.anchor + self.height + 10px < root.height ? root.anchor + 6px : root.anchor - 48px - self.height);
+        close-policy: close-on-click-outside;
+        Panel {
+            background: Style.solid; border-radius: 16px;
+            Flickable {
+                width: parent.width - 6px; height: parent.height - 6px;
+                content-width: self.width; content-height: 10px + 42px * (root.count + 1);
+                private property <length> cursor-y: root.menu-index * 42px;
+                changed cursor-y => {
+                    if self.cursor-y + self.content-y < 0px { self.content-y = -self.cursor-y; }
+                    else if self.cursor-y + self.content-y + 52px > self.height { self.content-y = self.height - self.cursor-y - 52px; }
+                }
+                RowButton {
+                    cursor <=> root.menu-index; index: 0; total: root.count + 1;
+                    width: parent.width - 10px; y: 5px;
+                    name: root.selecting-origin ? "Ninguno" : "Mostrar la lista"; icon: @image-url("devices.svg");
+                    selected: (root.selecting-origin ? Store.source : Store.preferred) == "";
+                    activate => {
+                        root.pick({ pin: "", name: "", address: "", mobile: false, wake: false, status: "", kind: "", grouped: "", allowed: false });
+                    }
+                }
+                for item[i] in Store.targets: RowButton {
+                    cursor <=> root.menu-index; index: i + 1; total: root.count + 1;
+                    width: parent.width - 10px; y: 47px + 42px * i;
+                    name: root.selecting-origin ? item.name : "Conectar a " + item.name;
+                    icon: item.kind == "tower" ? @image-url("pc.svg") : @image-url("laptop.svg");
+                    selected: item.pin == (root.selecting-origin ? Store.source : Store.preferred);
+                    activate => { root.pick(item); }
+                }
+            }
+        }
+    }
+    options := PopupWindow {
+        width: 240px; height: root.selected.wake ? 184px : 142px;
+        x: max(8px, root.right-edge - self.width);
+        y: max(8px, root.anchor + self.height + 6px < root.height ? root.anchor : root.anchor - self.height - 45px);
+        Panel {
+            background: Style.solid; border-radius: 16px;
+            RowButton {
+                cursor <=> root.menu-index; index: 0; total: root.selected.wake ? 4 : 3;
+                y: 8px; width: parent.width - 16px; icon: @image-url("bolt.svg");
+                name: Store.preferred == root.selected.pin ? "Mostrar la lista al abrir" : "Conectar al abrir Vano";
+                activate => { options.close(); Store.act(Op.preferred, Store.preferred == root.selected.pin ? "" : root.selected.pin, ""); }
+            }
+            if root.selected.wake: RowButton {
+                cursor <=> root.menu-index; index: 1; total: root.selected.wake ? 4 : 3;
+                y: 50px; width: parent.width - 16px; name: "Encender"; icon: @image-url("power.svg");
+                activate => { options.close(); Store.act(Op.wake, root.selected.pin, ""); }
+            }
+            RowButton {
+                cursor <=> root.menu-index; index: root.selected.wake ? 2 : 1; total: root.selected.wake ? 4 : 3;
+                y: parent.height - 92px; width: parent.width - 16px; name: "Cambiar dirección…"; icon: @image-url("edit.svg");
+                activate => { options.close(); root.confirm(Op.address); }
+            }
+            RowButton {
+                cursor <=> root.menu-index; index: root.selected.wake ? 3 : 2; total: root.selected.wake ? 4 : 3;
+                y: parent.height - 50px; width: parent.width - 16px; name: "Olvidar…"; icon: @image-url("close.svg"); ink: Style.danger;
+                activate => { options.close(); root.confirm(Op.forget); }
+            }
+        }
+    }
+    menu := PopupWindow {
+        width: 215px; height: 100px;
+        x: root.width - self.width - root.margin; y: root.header;
+        Panel {
+            background: Style.solid; border-radius: 16px;
+            RowButton {
+                cursor <=> root.menu-index; index: 0; total: 2;
+                y: 8px; width: parent.width - 16px; name: "Ajustes"; icon: @image-url("settings.svg");
+                activate => { menu.close(); root.go(Page.settings); }
+            }
+            RowButton {
+                cursor <=> root.menu-index; index: 1; total: 2;
+                y: 50px; width: parent.width - 16px; name: "Acerca de Vano"; icon: @image-url("info.svg");
+                activate => { menu.close(); root.go(Page.about); }
+            }
+        }
+    }
+}

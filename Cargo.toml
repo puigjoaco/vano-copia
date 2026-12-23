@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["protocol", "session", "transport", "media", "linux", "android"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "net", "signal"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+protocol = { path = "protocol" }
+session = { path = "session" }

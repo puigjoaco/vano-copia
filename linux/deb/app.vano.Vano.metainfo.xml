@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.vano.Vano</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Vano</name>
+  <developer id="io.github.puigjoaco"><name>puigjoaco</name></developer>
+  <url type="homepage">https://github.com/puigjoaco/vano</url>
+  <summary>Controla el escritorio de tus equipos vinculados</summary>
+  <description>
+    <p>Entra a otro computador desde Plasma o permite que tus equipos
+    vinculados usen este escritorio. Configura el acceso de cada equipo y
+    controla quién puede conectarse.</p>
+  </description>
+  <launchable type="desktop-id">vano.desktop</launchable>
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

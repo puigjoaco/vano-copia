@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vano
+OnlyShowIn=KDE;
+NoDisplay=true
+Exec=/usr/lib/vano/vano adoptar
+X-KDE-autostart-after=panel

@@ -1,0 +1,209 @@
+import { Palette } from "std-widgets.slint";
+
+export global Style {
+    in-out property <bool> keyboard;
+    in-out property <bool> modal;
+    in-out property <int> opener;
+    in-out property <int> restore;
+    in-out property <int> theme: 0;
+    in-out property <bool> glass: true;
+    out property <bool> light: theme == 1 || (theme == 0 && Palette.color-scheme == ColorScheme.light);
+    out property <color> bg: light ? #f4f7f9 : #0b151e;
+    out property <color> fg: light ? #0c2230 : #f1f7fa;
+    out property <color> muted: light ? #455f6f : #b4c7d1;
+    out property <color> accent: light ? #006b66 : #72e6d1;
+    out property <color> on-accent: light ? white : #052e2e;
+    out property <color> warn: light ? #895200 : #ffca7d;
+    out property <color> danger: light ? #a13228 : #ffab9f;
+    out property <color> edge: light ? #b5cdd6aa : #d1f1ff30;
+    out property <color> line: light ? #27516224 : #c2e7f026;
+    out property <color> tint: light ? #00897a12 : #65e5cf1a;
+    out property <color> strong: light ? #00867629 : #70ebd635;
+    out property <color> button: light ? #ffffff8c : #b8dce612;
+    out property <color> solid: light ? white : #162732;
+    out property <brush> panel: !glass ? solid : light ?
+        @linear-gradient(150deg, #ffffffcb, #ffffffae) :
+        @linear-gradient(143deg, #213743a8, #192e39a6);
+    out property <color> shadow: !glass ? transparent : light ? #234a5a0e : #02090f25;
+}
+
+export component Panel inherits Rectangle {
+    background: Style.panel;
+    border-width: 1px;
+    border-color: Style.edge;
+    border-radius: 23px;
+    drop-shadow-color: Style.shadow;
+    drop-shadow-blur: Style.glass ? 24px : 0px;
+    drop-shadow-offset-y: Style.glass ? 11px : 0px;
+}
+
+export component Label inherits Text {
+    color: Style.fg;
+    font-size: 15px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component Glyph inherits Image {
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    colorize: Style.muted;
+}
+
+export component Action inherits FocusScope {
+    in property <string> guard;
+    private property <string> pressed-guard;
+    private property <bool> armed;
+    // Un Flickable desplazable difiere hasta 100 ms la pulsación inicial.
+    // Tampoco aceptar la que ya estaba en camino al cambiar el destino.
+    changed guard => { armed = false; settling.running = true; settling.restart(); }
+    settling := Timer { interval: 150ms; running: false; triggered => { self.running = false; } }
+    changed available => { if !available { armed = false; } }
+    in property <string> name;
+    in property <length> radius: 12px;
+    out property <bool> hovered: touch.has-hover;
+    in property <bool> dialog;
+    in property <bool> menu;
+    private property <int> restore: Style.restore;
+    private property <int> last-trigger: -1;
+    changed restore => { if last-trigger == Style.opener && self.enabled { self.focus(); } }
+    private property <bool> available: self.enabled && (dialog || !Style.modal);
+    focus-on-tab-navigation: available;
+    function trigger() {
+        if !available { return; }
+        if !dialog && !menu { Style.opener += 1; last-trigger = Style.opener; }
+        root.activate();
+    }
+    callback activate();
+    callback step(int);
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.trigger(); }
+    focus-on-click: false;
+
+    key-pressed(event) => {
+        Style.keyboard = true;
+        if event.text == Key.Return || event.text == " " {
+            root.trigger();
+            return accept;
+        }
+        if event.text == Key.RightArrow || event.text == Key.DownArrow {
+            root.step(1);
+            return accept;
+        }
+        if event.text == Key.LeftArrow || event.text == Key.UpArrow {
+            root.step(-1);
+            return accept;
+        }
+        reject
+    }
+    @children
+    if self.has-focus: Rectangle {
+        x: -5px; y: -5px;
+        width: parent.width + 10px;
+        height: parent.height + 10px;
+        border-width: 2px;
+        border-radius: root.radius + 5px;
+        border-color: Style.accent;
+    }
+    touch := TouchArea {
+        enabled: root.available;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Style.keyboard = false;
+                root.pressed-guard = root.guard;
+                root.armed = !settling.running;
+            }
+        }
+        clicked => { if root.armed && root.guard == root.pressed-guard { root.trigger(); } }
+    }
+}
+
+export component Button inherits Action {
+    in property <string> caption;
+    in property <bool> primary;
+    in property <bool> destructive;
+    in property <bool> elevated: true;
+    in property <bool> flat;
+    in property <color> ink: destructive ? (Style.light ? #fff : #301410) : primary ? Style.on-accent : Style.fg;
+    in property <length> size: 15px;
+    in property <image> icon;
+    in property <length> icon-size: 18px;
+    name: caption;
+
+    Rectangle {
+        y: root.primary && root.elevated && root.hovered ? -1px : 0px;
+        animate y { duration: 150ms; }
+        border-radius: root.radius;
+        border-color: Style.edge;
+        border-width: root.flat || root.primary ? 0px : 1px;
+        background: root.destructive ? (root.hovered ? Style.danger.brighter(0.05) : Style.danger) : root.primary ? (root.hovered ? Style.accent.brighter(0.07) : Style.accent)
+            : root.hovered ? Style.strong : root.flat ? transparent : Style.button;
+        animate background { duration: 150ms; }
+        drop-shadow-color: root.primary && Style.glass ? #06a78c19 : transparent;
+        drop-shadow-blur: root.primary && Style.glass ? 16px : 0px;
+        drop-shadow-offset-y: root.primary && Style.glass ? 4px : 0px;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            if root.icon.width > 0: Rectangle {
+                width: root.icon-size;
+                Glyph {
+                    source: root.icon;
+                    size: root.icon-size;
+                    colorize: root.ink;
+                }
+            }
+            if root.caption != "": Label {
+                text: root.caption;
+                font-size: root.size;
+                font-weight: 675;
+                color: root.ink;
+            }
+        }
+    }
+}
+
+export component Toggle inherits Action {
+    in property <bool> checked;
+    in property <string> caption: self.name;
+    accessible-role: switch;
+    accessible-checked: checked;
+    Label { x: 0; width: parent.width - 55px; overflow: elide; text: root.caption; }
+    Rectangle {
+        x: parent.width - self.width;
+        width: 46px; height: 26px; border-radius: 13px;
+        background: root.checked ? Style.accent : Style.muted;
+        animate background { duration: 150ms; }
+        Rectangle {
+            width: 18px; height: 18px; border-radius: 9px;
+            x: root.checked ? 24px : 4px;
+            background: root.checked ? Style.on-accent : Style.bg;
+            animate x { duration: 150ms; easing: ease-out; }
+        }
+    }
+}
+
+export component RowButton inherits Action {
+    menu: true;
+    in property <int> index;
+    in property <int> total;
+    in-out property <int> cursor;
+    init => { if index == 0 { self.focus(); } }
+    changed has-focus => { if self.has-focus { cursor = index; } }
+    changed cursor => { if cursor == index && !self.has-focus { self.focus(); } }
+    step(d) => { cursor = mod(index + d + total, total); }
+    in property <image> icon;
+    in property <color> ink: Style.fg;
+    in property <bool> selected;
+    height: 42px;
+    Rectangle {
+        border-radius: 10px;
+        background: root.hovered ? Style.strong : root.selected ? Style.tint : transparent;
+        Glyph { x: 11px; colorize: root.ink; source: root.icon; }
+        Label { x: 39px; width: parent.width - 68px; text: root.name; overflow: elide; color: root.ink; font-size: 14px; }
+        if root.selected: Glyph { x: parent.width - 26px; source: @image-url("check.svg"); colorize: Style.accent; }
+    }
+}

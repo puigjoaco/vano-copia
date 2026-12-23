@@ -1,0 +1,146 @@
+export struct Computer {
+    pin: string,
+    name: string,
+    address: string,
+    wake: bool,
+    mobile: bool,
+    allowed: bool,
+    status: string,
+    kind: string,
+    grouped: string,
+}
+
+export enum Op {
+    refresh, connect, wake, cancel, resume, retry-removal, cut, revoke, forget, address, rename,
+    access, login, theme, glass, mic, camera, sound, source, automatic, search,
+    preferred, tick, now, stop, disable, undo, dismiss, blocked, leave,
+    draft, next, previous, skip, repair
+}
+
+export enum Login { checking, off, active, temporary, on-boot, stale, package, stopped, foreign, unavailable, failed }
+
+export enum Step { closed, searching, connecting, phone, alias, code, waiting, saving, done, failed }
+export enum Choice { computers, phone, choose, manual, clear, alias, approve, reject, leave, retry, cut, enable }
+export struct Candidate { key: string, name: string, address: string, kind: string, known: bool, missing: string }
+
+export global Pair {
+    in property <Step> step;
+    in property <int> serial;
+    in property <bool> mobile;
+    in property <bool> incoming;
+    in property <string> other;
+    in property <string> host;
+    in property <string> kind;
+    in property <string> code;
+    in property <string> address;
+    in property <string> ip;
+    in property <string> error;
+    in property <string> title;
+    in property <bool> automatic;
+    in property <bool> ready;
+    in property <bool> saturated;
+    in property <bool> partial;
+    in property <bool> manage;
+    in property <bool> repeated;
+    in property <bool> off;
+    in property <string> permitted;
+    in property <bool> blocked;
+    in property <bool> closing;
+    in property <[Candidate]> devices;
+    in-out property <int> left;
+    out property <bool> confirming: step == Step.code || step == Step.waiting;
+    callback act(Choice, string, int);
+    public function send(action: Choice, value: string) { act(action, value, serial); }
+}
+
+export global Store {
+    in property <bool> needs-repair;
+    in property <string> access-error;
+    in property <int> repairs;
+    in-out property <bool> repairing;
+    in-out property <bool> details;
+    changed repairs => { repairing = false; }
+    changed access-error => { details = false; }
+    public function repair(step: string) {
+        if !busy && !repairing {
+            repairing = true;
+            act(Op.repair, step, "");
+        }
+    }
+    in property <int> setup;
+    in property <string> suggestion;
+    in property <bool> allow;
+    in property <bool> update;
+    in property <[Computer]> targets;
+    in property <[Computer]> devices;
+    in property <string> local-name;
+    in property <string> local-kind;
+    in property <string> fingerprint;
+    in property <string> version;
+    in property <string> release;
+    in property <string> preferred;
+    in property <string> preference;
+    in property <string> source;
+    in property <string> origin;
+    in property <string> distribution;
+    in property <string> updates;
+    in property <bool> automatic;
+    in property <bool> mic;
+    in property <bool> camera;
+    in property <bool> sound;
+    in property <bool> loaded;
+    in property <bool> failed;
+    in property <string> read-error;
+    in property <bool> enabled;
+    in property <bool> listening;
+    in property <string> access;
+    in property <Login> login;
+    in property <string> login-progress;
+    in property <string> login-error;
+    in property <bool> login-installed;
+    in property <bool> login-manual;
+    in property <bool> login-mismatch;
+    in property <string> login-detail;
+    in-out property <bool> login-cancelled;
+    changed login-error => { login-cancelled = login-error == "No se cambió nada."; }
+    out property <bool> login-continues: devices.length > 0 &&
+        (login == Login.active || login == Login.on-boot || login == Login.temporary);
+    out property <string> login-warning: login == Login.temporary ?
+        "Al cerrar sesión aún pueden entrar" : "Al reiniciar aún pueden entrar";
+    out property <bool> login-repair: login == Login.stopped || login == Login.temporary || login == Login.on-boot;
+    in property <string> incoming;
+    in property <string> session;
+    in property <string> guest;
+    in property <string> guest-kind;
+    in property <bool> phone;
+    in property <string> phase;
+    in property <string> outgoing;
+    in property <string> outgoing-id;
+    in property <string> progress;
+    in property <int> seconds;
+    in property <bool> undo;
+    in property <string> notice;
+    in property <string> detail;
+    in property <string> dialog-error;
+    in property <string> pending;
+    in property <bool> reload-pending;
+    in property <string> retry;
+    in property <bool> can-wake;
+    in property <int> level;
+    in property <int> other;
+    in property <bool> known;
+    in property <bool> waiting;
+    in property <bool> occupied;
+    in property <bool> cutting;
+    in property <bool> retry-cut;
+    in property <bool> retry-service;
+    out property <bool> blocked: occupied || outgoing != "";
+    in property <bool> busy;
+    in property <int> reply;
+    callback act(Op, string, string);
+    callback submit(Op, string, string, int);
+    public pure function art(kind: string) -> image {
+        return kind == "phone" ? @image-url("phone.svg") : kind == "tower" ? @image-url("tower.svg") :
+            kind == "msi" ? @image-url("msi.svg") : @image-url("book.svg");
+    }
+}

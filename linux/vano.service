@@ -1,0 +1,17 @@
+[Unit]
+Description=Vano · acceso al escritorio para equipos emparejados
+PartOf=graphical-session.target
+# Si Discover acaba de instalar PowerDevil, Plasma aún no lo ha iniciado.
+Wants=plasma-powerdevil.service
+After=graphical-session.target plasma-powerdevil.service
+
+[Service]
+Type=notify
+TimeoutStartSec=15
+ExecStart=%h/.local/bin/vano servicio
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

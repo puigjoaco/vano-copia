@@ -1,0 +1,254 @@
+import { Style, Label, Panel, Button, Toggle, Glyph } from "controls.slint";
+import { Store, Computer, Op } from "store.slint";
+
+export component Confirmation inherits FocusScope {
+    in property <Op> op;
+    in property <bool> repair-login;
+    in property <Computer> item;
+    in-out property <string> draft;
+    in-out property <bool> keep;
+    callback cancel();
+    private property <bool> edit: op == Op.address || op == Op.rename;
+    private property <bool> source: op == Op.source;
+    out property <int> serial;
+    private property <string> failure: serial == Store.reply ? Store.dialog-error : "";
+    private property <bool> retrying;
+    private property <bool> retry: retrying || (Store.pending != "" && failure == Store.pending && (op == Op.revoke || op == Op.forget));
+    private property <bool> in-use: op == Op.forget && !retry && Store.outgoing == item.pin;
+    private property <bool> trusted: op == Op.revoke && item.pin == Store.source;
+    private property <string> title: op == Op.address ? "Cambiar dirección" : op == Op.rename ? "Nombre de este equipo"
+        : op == Op.leave ? "¿Cancelar la vinculación?" :
+        root.retry ? (op == Op.forget ? item.name + " se olvidó" : "Se quitó a " + item.name) :
+        op == Op.forget ? "¿Olvidar " + item.name + "?" : op == Op.revoke ? "¿Quitar a " + item.name + "?" :
+        op == Op.login ? (repair-login ? "¿Reparar y activar el acceso después de reiniciar?" : "¿Entrar también después de reiniciar?") :
+        op == Op.access ? "¿Apagar el acceso?" : item.pin == "" ? "¿Quitar el origen?" : "Autorizar actualizaciones";
+    private property <string> body: op == Op.address ? "Dirección de " + item.name :
+        op == Op.rename ? "Nombre que mostrarás en Vano" :
+        op == Op.login ? "Cuando este equipo se reinicie, podrás conectarte desde otro y escribir tu contraseña a distancia.\n\n" +
+            "Funciona si este equipo se conecta a la red antes de iniciar sesión, por ejemplo con cable.\n\n" +
+            "Los equipos de «Pueden entrar» verán esa pantalla y podrán apagar o reiniciar este equipo. Para llegar al escritorio necesitarán tu contraseña. Los monitores seguirán encendidos.\n\n" +
+            "Ahora Linux te pedirá tu contraseña para guardar el cambio." :
+        op == Op.leave ? "Si vuelves a intentarlo tendrás que comparar un código nuevo." :
+        op == Op.access ? (Store.occupied ? "Se cortará la sesión en curso. " : Store.incoming != "" ? "Se cancelará la reconexión automática. " : "") + "Los equipos conservarán sus permisos." :
+        root.retry ? Store.pending :
+        root.in-use ? "Primero desconéctate de " + item.name + "." :
+        op == Op.forget ? "Este equipo dejará de conectarse a " + item.name + ". Para volver a entrar tendrás que vincularlo de nuevo." +
+            (item.allowed ? " " + item.name + " podrá seguir entrando aquí hasta que le quites el permiso." : "") +
+            (Store.source == item.pin ? " Dejarás de recibir sus actualizaciones." : "") :
+        op == Op.revoke ? item.name + " ya no podrá entrar a " + Store.local-name + "." +
+            (Store.incoming == item.pin ? (Store.occupied ? " Se cortará su sesión ahora." : " Se cancelará su reconexión automática.") : "") :
+        item.pin == "" ? "Dejarás de recibir versiones de " + Store.origin + ". Conservarás el vínculo de escritorio." :
+        item.name + " podrá instalar programas con tu cuenta. Compara esta huella con Acerca de Vano en el otro equipo.";
+    height: error.y + error.height + 89px;
+    focus-on-tab-navigation: false;
+    key-pressed(e) => {
+        if e.text == Key.Escape { root.cancel(); return accept; }
+        reject
+    }
+    public function begin() { serial += 1; retrying = false; if edit { field.focus(); field.select-all(); } else { back.focus(); } }
+    callback leave();
+    function commit() {
+        if Store.busy || in-use { return; }
+        if op == Op.leave { root.leave(); return; }
+        if op == Op.login { root.cancel(); Store.act(Op.login, "", repair-login ? "reparar" : "instalar"); return; }
+        retrying = retry;
+        Store.submit(retry ? Op.retry-removal : op, item.pin, edit ? draft : op == Op.access ? "confirm" :
+            (item.mobile ? "mobile" : "linux") + (trusted && keep ? "-keep" : ""), serial + 1);
+        serial += 1;
+    }
+    Panel {
+        background: Style.solid;
+        headline := Label { x: 24px; y: 22px; width: parent.width - 85px; text: root.title; wrap: word-wrap; font-size: 22px; font-weight: 720; }
+        Button { dialog: true;
+            x: parent.width - 59px; y: 16px; width: 37px; height: 37px; name: "Cerrar";
+            icon: @image-url("close.svg"); flat: true; activate => { root.cancel(); }
+        }
+        desc := Label {
+            x: 24px; y: headline.y + headline.height + 17px; width: parent.width - 48px; text: root.body; wrap: word-wrap;
+            font-weight: 530; font-size: root.op == Op.login && root.width < 400px ? 14px : 15px;
+        }
+        warning := Label {
+            x: 24px; y: desc.y + desc.height + 10px; width: desc.width;
+            text: root.op == Op.access && Store.login-continues ?
+                Store.login-warning + (Store.login-manual ? ". Para cambiarlo, instala Vano.deb." :
+                    ". Para impedirlo, apaga también esa opción en Este equipo.") : "";
+            color: Style.warn; wrap: word-wrap;
+        }
+        Rectangle {
+            visible: root.edit; x: 24px; y: desc.y + desc.height + 13px; width: parent.width - 48px; height: 48px;
+            background: Style.button; border-width: 1px; border-radius: 12px;
+            border-color: root.failure != "" ? Style.danger : field.has-focus ? Style.accent : Style.edge;
+            field := TextInput {
+                width: parent.width - 27px; height: 100%; font-size: 16px;
+                accessible-label: root.body; single-line: true; color: Style.fg; text <=> root.draft;
+                vertical-alignment: center;
+                accepted => { root.commit(); }
+            }
+        }
+        if root.source && root.item.pin != "": Label {
+            y: desc.y + desc.height + 16px; width: parent.width - 48px;
+            text: root.item.grouped; color: Style.accent; font-family: "DejaVu Sans Mono"; font-size: 13px; wrap: char-wrap;
+        }
+        if root.trusted && !root.retry: Toggle {
+            dialog: true;
+            width: parent.width - 48px; height: 39px; y: desc.y + desc.height + 8px;
+            name: "Seguir recibiendo actualizaciones"; checked: root.keep;
+            activate => { root.keep = !root.keep; }
+        }
+        error := Label {
+            y: desc.y + desc.height + (warning.text != "" ? warning.height + 10px : 0px) + (root.edit ? 69px : root.source && root.item.pin != "" ? 57px :
+                root.trusted && !root.retry ? 53px : self.text != "" ? 10px : 0px);
+            height: self.text == "" ? 0px : self.preferred-height;
+            width: parent.width - 48px; color: Style.danger; font-size: 13px; wrap: word-wrap;
+            text: root.retry ? "" : root.failure;
+        }
+        back := Button { dialog: true;
+            x: root.op == Op.leave ? 18px : parent.width - 254px; width: root.op == Op.leave ? (parent.width - 45px) * 0.47 : 103px; height: 43px; y: parent.height - 67px;
+            caption: root.op == Op.leave ? "Seguir vinculando" : root.retry || root.in-use ? "Cerrar" : "Cancelar"; size: root.op == Op.leave ? 14px : 15px; activate => { root.cancel(); }
+        }
+        Button {
+            dialog: true;
+            x: parent.width - self.width - (root.op == Op.leave ? 18px : 24px); width: root.op == Op.leave ? (parent.width - 45px) * 0.53 : 115px; height: 43px; y: parent.height - 67px;
+            enabled: !Store.busy && !root.in-use;
+            opacity: root.in-use ? 0.4 : 1;
+            size: root.op == Op.leave ? 14px : 15px;
+            caption: Store.busy ? "Aplicando…" : root.op == Op.leave ? "Cancelar vinculación" : root.retry ? "Reintentar" : root.edit ? "Guardar" : root.op == Op.forget ? "Olvidar" :
+                root.op == Op.login ? (root.repair-login ? "Reparar" : "Activar") : root.op == Op.access ? "Apagar" : root.source && root.item.pin != "" ? "Autorizar" : "Quitar";
+            primary: root.op == Op.login || root.retry || root.edit || (root.source && root.item.pin != "");
+            destructive: !self.primary;
+            activate => { root.commit(); }
+        }
+    }
+}
+
+export component Countdown inherits FocusScope {
+    callback other();
+    private property <string> name: Store.targets[0].name;
+    height: 400px;
+    key-pressed(e) => {
+        if e.text == Key.Return { Store.act(Op.now, "", ""); return accept; }
+        if e.text == Key.Escape { Store.act(Op.stop, "", ""); return accept; }
+        reject
+    }
+    Timer { interval: 1s; running: Store.seconds > 0; triggered => { Store.act(Op.tick, "", ""); } }
+    Panel {
+        Image { x: parent.width / 2 - 145px; y: 20px; width: 240px; height: 153px; source: Store.art(Store.targets[0].kind); }
+        Rectangle {
+            x: parent.width / 2 + 66px; y: 105px; width: 72px; height: 72px; border-radius: 36px;
+            background: Style.solid; border-color: Style.accent; border-width: 4px;
+            Label { font-size: 32px; color: Style.accent; text: Store.seconds; }
+        }
+        Label {
+            y: 194px; width: parent.width - 35px; horizontal-alignment: center; overflow: elide;
+            text: "Conectando a " + root.name + "…"; font-size: parent.width < 500px ? 24px : 28px; font-weight: 730;
+        }
+        Button {
+            x: 30px; y: 261px; width: (parent.width - 72px) * 0.59; height: 43px;
+            caption: "Elegir otro equipo"; primary: true;
+            activate => { Store.act(Op.stop, "", ""); root.other(); }
+        }
+        Button {
+            x: parent.width - self.width - 30px; y: 261px; width: (parent.width - 72px) * 0.41; height: 43px;
+            caption: "Cancelar"; activate => { Store.act(Op.stop, "", ""); }
+        }
+        Rectangle { y: 324px; width: parent.width - 60px; height: 1px; background: Style.line; }
+        Glyph { x: 29px; y: 347px; source: @image-url("bolt.svg"); colorize: Style.accent; }
+        Toggle {
+            x: 56px; y: 335px; height: 43px; width: parent.width - 86px;
+            name: "Conectar a " + root.name + " al abrir Vano"; checked: true;
+            activate => { Store.act(Op.disable, "", ""); }
+        }
+    }
+}
+
+export component SessionBar inherits Panel {
+    in property <bool> explain;
+    private property <bool> later: !Store.occupied;
+    height: 74px; border-radius: 16px; border-color: later ? Style.warn : Style.danger;
+    background: later ? (Style.light ? #fff0d6 : #392f24) : Style.light ? #ffe5df : #402b31;
+    Image { x: 13px; width: 65px; height: 53px; source: Store.art(Store.phone ? "phone" : Store.guest-kind); }
+    Label {
+        x: 87px; y: 12px; width: parent.width - 202px; overflow: elide;
+        text: !Store.listening ? "Última sesión · " + Store.guest :
+            root.later ? Store.guest + (parent.width > 550px ? " puede volver a entrar" : " puede volver") :
+            root.explain ? "Corta la sesión de " + Store.guest :
+            Store.waiting ? (parent.width > 550px ? "Se perdió la conexión con " : "Sin conexión · ") + Store.guest :
+            Store.guest + (parent.width > 550px ? " está usando este equipo" : "");
+        font-size: 16px; font-weight: 700;
+    }
+    Label {
+        x: 87px; y: 39px; width: parent.width - 200px; font-size: 13px; color: Style.muted; overflow: elide;
+        text: !Store.listening ? "El servicio no responde" : root.explain && !root.later ? "Para entrar a otro equipo" : Store.phase;
+    }
+    Button {
+        x: parent.width - 111px; width: 96px; height: 43px;
+        icon: Store.cutting ? @image-url("refresh.svg") : @image-url("power.svg");
+        icon-size: Store.cutting ? 13px : 18px;
+        caption: Store.cutting ? "Cortando…" : "Cortar"; size: Store.cutting ? 12px : 15px;
+        guard: Store.session;
+        destructive: true; enabled: !Store.busy;
+        activate => { Store.act(Op.cut, Store.session, ""); }
+    }
+}
+
+export component Notice inherits Panel {
+    callback disable();
+    private property <bool> pending: Store.pending != "" && Store.notice == "";
+    private property <bool> retry: Store.retry != "" || pending || Store.retry-cut;
+    private property <bool> service: Store.access-error != "";
+    private property <int> level: pending ? 1 : Store.level;
+    private property <bool> narrow: self.width < 620px;
+    private property <color> ink: level == 2 ? Style.danger : level == 1 ? Style.warn : Style.accent;
+    height: max(72px, heading.height + detail.height + 26px) + (narrow && (retry || Store.undo || service || Store.needs-repair) ? 47px : 0px);
+    border-radius: 16px; border-color: ink.with-alpha(0.55);
+    background: ink.with-alpha(0.1);
+    Glyph { x: 14px; y: 24px; size: 22px; source: root.level > 0 ? @image-url("warning.svg") : @image-url("info.svg"); colorize: root.ink; }
+    heading := Label {
+        x: 47px; y: detail.text == "" ? 23px : 12px;
+        width: parent.width - 96px - (root.narrow ? 0px : buttons.width);
+        text: root.pending ? Store.pending : Store.notice;
+        font-size: 16px; font-weight: 720; wrap: word-wrap;
+    }
+    detail := Label {
+        x: heading.x; y: heading.y + heading.height + 3px; width: heading.width;
+        height: self.text == "" ? 0px : self.preferred-height;
+        text: root.pending ? "" : root.service && Store.details ? Store.access-error : Store.detail;
+        color: Style.muted; font-size: 14px; wrap: word-wrap;
+    }
+    buttons := HorizontalLayout {
+        x: root.narrow ? 47px : parent.width - self.width - 51px;
+        y: root.narrow ? parent.height - 52px : (parent.height - self.height) / 2;
+        width: self.preferred-width; height: 39px; spacing: 8px;
+        if Store.needs-repair: Button {
+            width: 125px; caption: Store.repairing ? "Reparando…" : "Reparar"; primary: true;
+            enabled: !Store.busy && !Store.repairing;
+            activate => { Store.repair(""); }
+        }
+        if root.service: Button {
+            width: 135px; size: 14px; caption: Store.details ? "Ocultar detalles" : "Ver detalles";
+            activate => { Store.details = !Store.details; }
+        }
+        if root.service: Button {
+            width: 112px; caption: "Reintentar"; primary: true; enabled: !Store.busy;
+            activate => { Store.act(Op.access, "", "on"); }
+        }
+        if Store.retry-cut: Button {
+            width: 151px; caption: "Apagar el acceso"; enabled: !Store.busy;
+            activate => { root.disable(); }
+        }
+        if Store.can-wake && !root.pending: Button {
+            width: 101px; caption: "Encender"; activate => { Store.act(Op.wake, Store.retry, ""); }
+        }
+        if root.retry || (Store.undo && !root.pending): Button {
+            width: 104px; caption: Store.undo && !root.pending ? "Deshacer" : "Reintentar"; primary: !Store.undo || root.pending;
+            guard: Store.retry-cut ? "Cortar " + Store.session : self.caption;
+            enabled: !Store.busy;
+            activate => { Store.act(root.pending ? Op.retry-removal : Store.retry-cut ? Op.cut : Store.undo ? Op.undo : Op.connect,
+                Store.retry-cut ? Store.session : Store.retry, ""); }
+        }
+    }
+    if !root.pending: Button {
+        x: parent.width - 44px; y: 16px; width: 37px; height: 37px; icon: @image-url("close.svg");
+        flat: true; name: "Cerrar aviso"; activate => { Store.act(Op.dismiss, "\{Store.reply}", Store.notice); }
+    }
+}
